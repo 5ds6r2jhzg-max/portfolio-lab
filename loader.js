@@ -90,10 +90,11 @@ async function live() {
     if (!navigator.serviceWorker.controller) { if (!sessionStorage.again) { sessionStorage.again = 1; return location.reload(); } return fail('The app could not start. Close it fully and open it again.'); }
     delete sessionStorage.again;
     navigator.storage?.persist?.();
-    const bundle = await unlock();
-    worker = new Worker('worker.js', {type: 'module'});
-    worker.onmessage = ({data}) => { if (data.progress) { $('msg') && ($('msg').textContent = data.progress + '…', $('fill').style.width = data.part * 18 + '%'); return; } const w = wait[data.id]; delete wait[data.id]; data.error ? w[1](new Error(data.error)) : w[0](data.ok); };
+    let readyNow; const ready1 = new Promise(ok => readyNow = ok);
+    worker = new Worker('worker.js', {type: 'module'});          // starts loading Python right away
+    worker.onmessage = ({data}) => { if (data.ready) return readyNow(); if (data.progress) { $('msg') && $('lock').hidden && ($('msg').textContent = data.progress + '…', $('fill').style.width = data.part * 18 + '%'); return; } const w = wait[data.id]; delete wait[data.id]; data.error ? w[1](new Error(data.error)) : w[0](data.ok); };
     worker.onerror = e => fail('The app stopped: ' + (e.message || 'unknown error'));
+    const bundle = await unlock();
     const s = await ask('start', {bundle, files: FILES, base}, [bundle]);
     let note = '';
     const old = s.empty && !localStorage.getItem('pl-taken') && oldStores();
@@ -101,6 +102,6 @@ async function live() {
     else if (old) note = 'The portfolio of the earlier app is waiting. It is taken over once GitHub has made the price file: see the action Market data.';
     else if (s.empty) note = 'No portfolio yet. Open a backup file here, or close this and use + next to Portfolios.';
     document.open(); document.write(s.html); document.close();
-    const ready = () => { const b = document.getElementById('btn-copy'); if (!b) return setTimeout(ready, 100); b.onclick = () => backupPanel(); if (note) backupPanel(note); setTimeout(live, 1500); setInterval(live, 60000); document.addEventListener('visibilitychange', live); }; ready();
+    const ready = () => { const b = document.getElementById('btn-copy'); if (!b) return setTimeout(ready, 100); b.onclick = () => backupPanel(); if (note) backupPanel(note); ready1.then(live); setInterval(live, 60000); document.addEventListener('visibilitychange', live); }; ready();
   } catch (e) { console.error(e); fail(e.message || String(e)); }
 })();
