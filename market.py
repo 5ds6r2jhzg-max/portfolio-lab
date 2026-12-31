@@ -1,8 +1,39 @@
 """Run by GitHub on a schedule: collects closing prices, company and fund background, inflation, rates and headlines in market.json."""
-import csv, datetime as dt, email.utils, io, json, math, os, re, sys, time, urllib.request
+import builtins, csv, datetime as dt, email.utils, functools, io, json, math, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 NOW = dt.datetime.now(dt.timezone.utc)
+START = time.monotonic()
+PRICES_UNTIL, BACKGROUND_UNTIL, WEB_UNTIL = 7 * 60, 10 * 60, 13 * 60      # seconds since the start; GitHub stops the job after 20 minutes
+print = functools.partial(builtins.print, flush=True)
+
+
+class Busy(Exception):
+    """The source asked for fewer requests."""
+
+
+def left(until):
+    return until - (time.monotonic() - START)
+
+
+def within(seconds, fn, *a):
+    """The result of fn, or an error when it takes too long. A hanging download can't hold up the rest."""
+    box = {}
+
+    def run():
+        try:
+            box['v'] = fn(*a)
+        except BaseException as e:
+            box['e'] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(seconds)
+    if t.is_alive():
+        raise TimeoutError(f'no answer within {seconds} seconds')
+    if 'e' in box:
+        raise box['e']
+    return box['v']
+
 DAILY, LONG = '2018-01-01', '2006-01-01'
 # Besides tickers.txt: indices, funds that stand in for young ones in past crises, large companies, national share indices
 FUNDS = 'XGLE.DE SPY EFA EEM VGK QQQ SMH XLV XLE XLU XLK XLF XLI XLY XLP XLB XLRE XLC ITA'.split()
@@ -54,27 +85,50 @@ def short(x):
     return float(f'{x:.7g}')
 
 
-def closes(ticker, now=NOW):
+def from_chart(ticker):
+    """One request to Yahoo's chart data: [(day, close, adjusted close)], dividends, splits, facts."""
+    q = urllib.parse.urlencode({'period1': int(dt.datetime.fromisoformat(LONG + 'T00:00:00+00:00').timestamp()), 'period2': int(time.time()), 'interval': '1d', 'events': 'div,splits'})
+    try:
+        d = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?{q}', 15))['chart']['result'][0]
+    except urllib.error.HTTPError as e:
+        raise (Busy('Yahoo: too many requests') if e.code == 429 else e)
+    m, day = d['meta'], lambda t: dt.datetime.fromtimestamp(t + d['meta'].get('gmtoffset', 0), dt.timezone.utc).date().isoformat()
+    close = d['indicators']['quote'][0]['close']
+    adj = (d['indicators'].get('adjclose') or [{}])[0].get('adjclose') or close
+    ev = d.get('events') or {}
+    return ([(day(t), c, a) for t, c, a in zip(d['timestamp'], close, adj)], [(day(x['date']), x['amount']) for x in (ev.get('dividends') or {}).values()],
+            [(day(x['date']), x['numerator'] / x['denominator']) for x in (ev.get('splits') or {}).values() if x.get('denominator')],
+            {'currency': m.get('currency'), 'longName': m.get('longName') or m.get('shortName'), 'instrumentType': m.get('instrumentType')})
+
+
+def from_library(ticker):
     import yfinance as yf
-    for attempt in range(3):
+    t = yf.Ticker(ticker)
+    h = t.history(start=LONG, auto_adjust=False, actions=True)
+    days = [d.date().isoformat() for d in h.index]
+    ev = lambda c: [(d, float(v)) for d, v in zip(days, h[c]) if v == v and v] if c in h else []
+    return list(zip(days, h['Close'], h['Adj Close'] if 'Adj Close' in h else h['Close'])), ev('Dividends'), ev('Stock Splits'), t.history_metadata or {}
+
+
+def closes(ticker, now=NOW):
+    busy = False
+    for source in (from_chart, from_library):
         try:
-            t = yf.Ticker(ticker)
-            h = t.history(start=LONG, auto_adjust=False, actions=True)
-            days = [d.date().isoformat() for d in h.index]
-            adj = h['Adj Close'] if 'Adj Close' in h else h['Close']
-            rows = {d: (short(c), short(a if a == a else c)) for d, c, a in zip(days, h['Close'], adj) if c == c and c > 0 and complete(d, ticker, now)}
+            raw, div, split, md = within(25, source, ticker)
+            rows = {d: (short(c), short(a if a and a == a else c)) for d, c, a in raw if c and c == c and complete(d, ticker, now)}
             if not rows:
                 raise ValueError('no prices')
-            events = {k: [[d, float(v)] for d, v in zip(days, h[c]) if v == v and v and d >= DAILY and d in rows] if c in h else [] for k, c in (('div', 'Dividends'), ('split', 'Stock Splits'))}
-            md = t.history_metadata or {}
             weekly = {}
             for d in sorted(x for x in rows if x < DAILY):           # last close of each week
                 weekly[dt.date.fromisoformat(d).isocalendar()[:2]] = (d, rows[d][1])
+            keep = lambda l: sorted([d, float(v)] for d, v in l if d >= DAILY and d in rows)
             return {'rows': {d: v for d, v in rows.items() if d >= DAILY}, 'currency': md.get('currency') or '', 'full': md.get('longName') or md.get('shortName') or '',
-                    'type': md.get('instrumentType') or '', **events, 'long': {'d': [w[0] for w in weekly.values()], 'c': [w[1] for w in weekly.values()]}}
+                    'type': md.get('instrumentType') or '', 'div': keep(div), 'split': keep(split), 'long': {'d': [w[0] for w in weekly.values()], 'c': [w[1] for w in weekly.values()]}}
         except Exception as e:
-            print(ticker, 'attempt', attempt + 1, str(e)[:200])
-        time.sleep(4 * (attempt + 1))
+            busy = busy or isinstance(e, Busy) or 'Too Many' in str(e) or 'RateLimit' in type(e).__name__
+            print(' ', ticker, source.__name__, type(e).__name__, str(e)[:160])
+    if busy:
+        raise Busy(ticker)
     return None
 
 
@@ -85,7 +139,7 @@ def background(ticker):
 
     def part(name, fn):
         try:
-            v = fn()
+            v = within(20, fn)
             if v:
                 out[name] = v
         except Exception as e:
@@ -165,39 +219,66 @@ def main():
     mine = tickers(open('tickers.txt', encoding='utf-8').read())
     listed = {t for t, _, _ in mine}
     extra = [(t, t, 'extra') for t in dict.fromkeys(LAB_INDICES + FUNDS + COMPANIES + COUNTRIES) if t not in listed]
-    series, failed = {}, []
+    known = {t for t, x in old.get('series', {}).items() if 'div' in x}
+    extra.sort(key=lambda x: x[0] in known)               # what was never loaded comes first, so gaps close run by run
+    series, failed, pauses = {}, [], 0
     for t, name, group in mine + extra:
-        s = closes(t)
+        s = None
+        if left(PRICES_UNTIL) > 0 and pauses < 3:
+            try:
+                s = closes(t)
+            except Busy:
+                pauses += 1
+                if pauses < 3:
+                    print(f'  asked to slow down, waiting {45 * pauses} seconds')
+                    time.sleep(45 * pauses)
+                    try:
+                        s = closes(t)
+                    except Busy:
+                        pass
         if s is None:
             failed.append(t)
-            k = old.get('series', {}).get(t)
-            if not k or 'div' not in k:
+            if t not in known:
                 continue
+            k = old['series'][t]
             s = {**k, 'rows': {d: (c, a) for d, c, a in zip(old['dates'], k['c'], k.get('a') or k['c']) if c}, 'long': lab_old.get('long', {}).get(t) or {'d': [], 'c': []}}
+        else:
+            print(t, len(s['rows']), 'days, last', max(s['rows']))
+            time.sleep(.3)
         series[t] = {**s, 'name': name if group != 'extra' else s.get('full') or t, 'group': group}
-        time.sleep(.5)
-    if not series:
-        sys.exit('No prices were loaded. The last file stays.')
+    print(f'prices after {time.monotonic() - START:.0f} seconds: {len(series)} loaded, {len(failed)} not')
+    if not any(t in series for t in listed):
+        sys.exit('No prices were loaded. The last file stays. The lines above say why.')
     dates, packed = pack(series)
     lab = {'long': {t: s['long'] for t, s in series.items() if s['long']['d']}, 'info': {}, 'sectors': {}, 'web': {}}
-    for t in dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index')] + COMPANIES):
-        lab['info'][t] = {**(lab_old.get('info', {}).get(t) or {}), **background(t)}
-        time.sleep(.5)
-    for k in SECTORS:
+    lab['info'], lab['sectors'] = dict(lab_old.get('info') or {}), dict(lab_old.get('sectors') or {})
+    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index')] + COMPANIES)
+    misses = 0
+    for t in sorted(todo, key=lambda t: t in lab['info']):
+        if left(BACKGROUND_UNTIL) < 0 or misses >= 4:
+            break
+        got = background(t)
+        misses = 0 if got.get('info') else misses + 1
+        if got:
+            lab['info'][t] = {**lab['info'].get(t, {}), **got}
+    for k in sorted(SECTORS, key=lambda k: k in lab['sectors']):
+        if left(BACKGROUND_UNTIL) < 0 or misses >= 4:
+            break
         try:
-            lab['sectors'][k] = sector(k)
+            lab['sectors'][k] = within(20, sector, k)
         except Exception as e:
             print('sector', k, str(e)[:120])
-            if k in lab_old.get('sectors', {}):
-                lab['sectors'][k] = lab_old['sectors'][k]
-    for name, url, tidy in [(f'fred.stlouisfed.org?{s}', FRED + s, str) for s in FRED_SERIES] + [('sdmx.oecd.org', OECD, slim_oecd), ('api.dawum.de', 'https://api.dawum.de/', str),
-                            ('api.votehub.com', 'https://api.votehub.com/polls?poll_type=approval&subject=donald-trump', str)]:
+    print(f'background after {time.monotonic() - START:.0f} seconds: {len(lab["info"])} instruments, {len(lab["sectors"])} sectors')
+    web = [(f'fred.stlouisfed.org?{s}', FRED + s, str) for s in FRED_SERIES] + [('sdmx.oecd.org', OECD, slim_oecd), ('api.dawum.de', 'https://api.dawum.de/', str),
+                                                                             ('api.votehub.com', 'https://api.votehub.com/polls?poll_type=approval&subject=donald-trump', str)]
+    lab['web'] = dict(lab_old.get('web') or {})
+    for name, url, tidy in web:
+        if left(WEB_UNTIL) < 0:
+            break
         try:
-            lab['web'][name] = tidy(get(url, 90).decode())
+            lab['web'][name] = tidy(within(40, get, url, 30).decode())
         except Exception as e:
             print(name, str(e)[:120])
-            if name in lab_old.get('web', {}):
-                lab['web'][name] = lab_old['web'][name]
     out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed], 'lab': lab}
     try:
         out['inflation'] = inflation(lab['web']['fred.stlouisfed.org?CP0000EZ19M086NEST'])
@@ -206,7 +287,7 @@ def main():
     out['news'] = []
     for source, url in FEEDS:
         try:
-            out['news'] += headlines(source, get(url))
+            out['news'] += headlines(source, within(20, get, url, 15))
         except Exception as e:
             print(source, e)
     json.dump(out, open('market.json', 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False, default=str)
@@ -214,4 +295,11 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    code = 0
+    try:
+        main()
+    except SystemExit as e:
+        print(e)
+        code = 1
+    sys.stdout.flush()
+    os._exit(code)                                         # downloads that still hang don't keep the job open
