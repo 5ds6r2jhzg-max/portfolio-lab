@@ -157,6 +157,7 @@ const todo = {
     return {status, text};
   },
   async takeOver({text}) { const r = JSON.parse(bridge.take_over(text)); await keep(); return r; },
+  async mark() { return bridge.mine(); },
   async copy() { return py.FS.readFile('/lab/data/portfolio.db'); },
   async days() { return (await kv('readonly', k => k.getAllKeys())).filter(x => String(x).startsWith('day-')).sort().reverse(); },
   async restore({bytes, day}) {

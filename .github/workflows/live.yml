@@ -1,7 +1,10 @@
+# GitHub starts scheduled jobs late or not at all. So one job stays on during the day and looks up the prices every
+# quarter of an hour; the many start times only make sure that one of them gets through. A start that arrives while a job
+# is on waits, and takes over when that job ends. On days without trading the job stops by itself.
 name: Live prices
 on:
   schedule:
-    - cron: '7,22,37,52 7-21 * * 1-5'
+    - cron: '7,27,47 6-20 * * 1-5'
   workflow_dispatch:
   push:
     branches: [main]
@@ -10,18 +13,31 @@ permissions:
   contents: write
 concurrency:
   group: live
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
-      - run: python3 market.py live
-      - run: |
-          mkdir out && cp live.json out/ && cd out
-          git init -q -b live
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          git add live.json && git commit -qm "Live prices"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" live
+      - name: Prices every 15 minutes
+        env:
+          URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+        run: |
+          stop=$(( $(date +%s) + 19200 ))
+          while :; do
+            if timeout 420 python3 market.py live; then
+              rm -rf out && mkdir out && cp live.json out/
+              ( cd out && git init -q -b live && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com \
+                && git add live.json && git commit -qm "Live prices" && git push -qf "$URL" live ) || echo "not saved this time"
+            fi
+            [ "$(date -u +%H%M)" -ge 2115 ] && { echo "The day is over"; break; }
+            [ "$(date +%s)" -ge "$stop" ] && { echo "The next job takes over"; break; }
+            if [ "$(date -u +%H%M)" -ge 0930 ] && ! python3 -c "
+          import json, datetime, sys
+          p = json.load(open('live.json'))['prices']; day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          sys.exit(not any(x['d'] == day for t, x in p.items() if '=' not in t and not t.startswith('BTC')))"; then
+              echo "No trading today"; break
+            fi
+            sleep $(( 900 - $(date +%s) % 900 + 60 ))
+          done
