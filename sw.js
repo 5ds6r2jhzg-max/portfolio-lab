@@ -1,4 +1,4 @@
-const C = 'portfolio-lab-06c3f27e60', FILES = 'pl-files-06c3f27e60', PY = 'pl-python-314.0.8', OWN = ['./', 'index.html', 'loader.js', 'worker.js', 'app.bin', 'simple.html', 'manifest.json', 'icon.png'];
+const C = 'portfolio-lab-8f0fc3c940', FILES = 'pl-files-8f0fc3c940', PY = 'pl-python-314.0.8', OWN = ['./', 'index.html', 'loader.js', 'worker.js', 'app.bin', 'simple.html', 'manifest.json', 'icon.png'];
 const base = new URL('./', location.href).href;
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(OWN.map(u => new Request(u, {cache: 'reload'})))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => /^(portfolio-lab-|pl-files-|pl-python-)/.test(x) && ![C, FILES, PY].includes(x)).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -15,6 +15,6 @@ addEventListener('fetch', e => {
   if (u.href.startsWith('https://cdn.jsdelivr.net/pyodide/')) return e.respondWith((async () => { const c = await caches.open(PY), hit = await c.match(u.href); if (hit) return hit; const r = await fetch(u.href, {mode: 'cors', credentials: 'omit'}); if (r.ok) await c.put(u.href, r.clone()); return r; })());
   if (!u.href.startsWith(base)) return;
   if (u.href.startsWith(base + 'static/')) return e.respondWith(from(FILES, e.request).then(r => r || new Response('missing', {status: 404})));
-  if (u.pathname.endsWith('/market.json')) return;
+  if (/\/(market|live)\.json$/.test(u.pathname)) return;
   e.respondWith(from(C, e.request).then(r => r || fetch(e.request)));
 });

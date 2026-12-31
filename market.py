@@ -132,6 +132,79 @@ def closes(ticker, now=NOW):
     return None
 
 
+def live():
+    """The latest price of each line in tickers.txt, for the dashboard during the day. One small request each."""
+    out, busy = {}, 0
+    for t, _, _ in tickers(open('tickers.txt', encoding='utf-8').read()):
+        try:
+            m = json.loads(within(20, get, f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(t)}?range=1d&interval=1d', 15))['chart']['result'][0]['meta']
+            when = m['regularMarketTime']
+            out[t] = {'p': float(m['regularMarketPrice']), 't': when, 'd': dt.datetime.fromtimestamp(when + m.get('gmtoffset', 0), dt.timezone.utc).date().isoformat(), 'c': m.get('currency') or ''}
+        except Exception as e:
+            print(t, type(e).__name__, str(e)[:120])
+            busy += '429' in str(e)
+            if busy >= 3:
+                break
+        time.sleep(.2)
+    print(len(out), 'prices')
+    if not out:
+        sys.exit('No prices were loaded.')
+    json.dump({'updated': NOW.isoformat(timespec='minutes'), 'prices': out}, open('live.json', 'w'), separators=(',', ':'))
+
+
+def as_csv(months):
+    return 'observation_date,VALUE\n' + '\n'.join(f'{m}-01,{v}' for m, v in sorted(months.items()))
+
+
+def eurostat(geo, coicop):
+    """Euro-area consumer prices by month, from the newest base year that Eurostat offers."""
+    j = json.loads(within(60, get, f'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?format=JSON&lang=EN&geo={geo}&coicop={coicop}&sinceTimePeriod=2010-01', 40))
+    cats, best = {d: j['dimension'][d]['category']['index'] for d in j['id']}, {}
+    for unit in sorted((u for u in cats['unit'] if u.startswith('I')), reverse=True):
+        got = {}
+        for month, at in cats['time'].items():
+            i = 0
+            for d, size in zip(j['id'], j['size']):
+                i = i * size + (at if d == 'time' else cats[d][unit] if d == 'unit' else 0)
+            if j['value'].get(str(i)) is not None:
+                got[month[:7]] = float(j['value'][str(i)])
+        if len(got) > len(best):
+            best = got
+    return best
+
+
+def ecb():
+    rows = csv.DictReader(io.StringIO(within(60, get, 'https://data-api.ecb.europa.eu/service/data/ICP/M.U2.N.000000.4.INX?format=csvdata&startPeriod=2010-01', 40).decode()))
+    return {r['TIME_PERIOD'][:7]: float(r['OBS_VALUE']) for r in rows if r['OBS_VALUE']}
+
+
+def bls():
+    """American consumer prices from the Bureau of Labor Statistics, seasonally adjusted."""
+    body = json.dumps({'seriesid': ['CUSR0000SA0'], 'startyear': str(NOW.year - 9), 'endyear': str(NOW.year)}).encode()
+    req = urllib.request.Request('https://api.bls.gov/publicAPI/v1/timeseries/data/', data=body, headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        j = json.loads(r.read())
+    return {f"{x['year']}-{x['period'][1:]}": num(x['value']) for x in j['Results']['series'][0]['data'] if x['period'] <= 'M12' and num(x['value'])}
+
+
+def consumer_prices(web):
+    """Newest euro-area and American series. Kept in the shape of FRED's files, which the app reads."""
+    for key, sources in (('CP0000EZ19M086NEST', [lambda: eurostat('EA', 'TOTAL'), lambda: eurostat('EA20', 'TOTAL'), lambda: eurostat('EA', 'CP00'), ecb]), ('CPIAUCSL', [lambda: within(40, bls)])):
+        have = web.get(f'fred.stlouisfed.org?{key}', '')
+        best = {r[0][:7]: float(r[1]) for r in csv.reader(io.StringIO(have)) if len(r) == 2 and num(r[1])}
+        for n, source in enumerate(sources):
+            try:
+                got = source()
+                if len(got) > 24 and max(got) >= max(best or ['']):
+                    best = got
+                    print(key, 'source', n + 1, 'latest month', max(got))
+                    break
+            except Exception as e:
+                print(key, 'source', n + 1, type(e).__name__, str(e)[:120])
+        if best:
+            web[f'fred.stlouisfed.org?{key}'] = as_csv(best)
+
+
 def background(ticker):
     """What company and fund pages show. Every part may fail on its own."""
     import yfinance as yf
@@ -174,7 +247,7 @@ def sector(key):
 
 def inflation(raw):
     rows = [r for r in csv.reader(io.StringIO(raw)) if len(r) == 2 and re.match(r'\d{4}-', r[0]) and r[1] not in ('', '.')]
-    return {'source': 'Eurostat HICP, through FRED', 'points': [[d, float(v)] for d, v in rows][-108:]}
+    return {'source': 'Eurostat, consumer prices of the euro area', 'points': [[d, float(v)] for d, v in rows][-108:]}
 
 
 def slim_oecd(raw):
@@ -279,6 +352,7 @@ def main():
             lab['web'][name] = tidy(within(40, get, url, 30).decode())
         except Exception as e:
             print(name, str(e)[:120])
+    consumer_prices(lab['web'])
     out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed], 'lab': lab}
     try:
         out['inflation'] = inflation(lab['web']['fred.stlouisfed.org?CP0000EZ19M086NEST'])
@@ -297,7 +371,7 @@ def main():
 if __name__ == '__main__':
     code = 0
     try:
-        main()
+        live() if sys.argv[1:] == ['live'] else main()
     except SystemExit as e:
         print(e)
         code = 1

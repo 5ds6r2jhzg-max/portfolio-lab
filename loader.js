@@ -2,6 +2,7 @@ const $ = i => document.getElementById(i), base = new URL('./', location.href.sp
 const VER = document.documentElement.dataset.ver, FILES = 'pl-files-' + VER;
 const m = location.hostname.match(/^([\w-]+)\.github\.io$/), repo = location.pathname.split('/')[1];
 const marketUrl = m && repo ? `https://raw.githubusercontent.com/${m[1]}/${repo}/data/market.json` : base + 'market.json';
+const liveUrl = marketUrl.replace('/data/market.json', '/live/live.json').replace(base + 'market.json', base + 'live.json');
 const fail = t => { $('msg').textContent = t; $('bar').hidden = true; $('simple').hidden = false; };
 let worker, n = 0; const wait = {};
 const ask = (what, x = {}, transfer = []) => new Promise((ok, no) => { wait[++n] = [ok, no]; worker.postMessage({id: n, do: what, marketUrl, ...x}, transfer); });
@@ -70,6 +71,16 @@ async function backupPanel(note) {
   if (q('#c-back')) q('#c-back').onclick = async e => { if (twice(e.target, 'Confirm: replace what is there now')) { await ask('restore', {day: q('#c-day').value}); location.reload(); } };
 }
 
+let looking = false;
+async function live() {
+  if (looking || document.hidden) return; looking = true;
+  try {
+    const [changed, at] = await ask('live', {liveUrl}), el = document.getElementById('live-status');
+    if (el && at) { const d = new Date(at * 1000), same = d.toDateString() === new Date().toDateString();
+      el.textContent = `Latest price: ${same ? '' : d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}) + ', '}${d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}`; }
+    if (changed) dispatchEvent(new Event('pl-live'));
+  } catch {} finally { looking = false; }
+}
 (async () => {
   try {
     if (!('serviceWorker' in navigator)) return fail('This browser cannot run the app.');
@@ -90,6 +101,6 @@ async function backupPanel(note) {
     else if (old) note = 'The portfolio of the earlier app is waiting. It is taken over once GitHub has made the price file: see the action Market data.';
     else if (s.empty) note = 'No portfolio yet. Open a backup file here, or close this and use + next to Portfolios.';
     document.open(); document.write(s.html); document.close();
-    const ready = () => { const b = document.getElementById('btn-copy'); if (!b) return setTimeout(ready, 100); b.onclick = () => backupPanel(); if (note) backupPanel(note); }; ready();
+    const ready = () => { const b = document.getElementById('btn-copy'); if (!b) return setTimeout(ready, 100); b.onclick = () => backupPanel(); if (note) backupPanel(note); setTimeout(live, 1500); setInterval(live, 60000); document.addEventListener('visibilitychange', live); }; ready();
   } catch (e) { console.error(e); fail(e.message || String(e)); }
 })();

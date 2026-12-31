@@ -66,6 +66,15 @@ async function pump() {
 }
 const todo = {
   start,
+  // Latest prices of the day, looked up while the page is on the screen.
+  async live({liveUrl}) {
+    const r = await fetch(liveUrl, {cache: 'no-store', signal: AbortSignal.timeout(15000)});
+    if (!r.ok) return [0, null];
+    py.FS.writeFile('/live.json', new Uint8Array(await r.arrayBuffer()));
+    const out = JSON.parse(bridge.live());
+    if (out[0]) await keep();
+    return out;
+  },
   async api({method, path, body, marketUrl}) {
     if (path.startsWith('/api/refresh')) { marketAt = 0; await market(marketUrl); }
     const [status, text] = JSON.parse(bridge.handle(method, path, body || ''));
