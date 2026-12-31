@@ -38,6 +38,13 @@ DAILY, LONG = '2018-01-01', '2006-01-01'
 # Besides tickers.txt: indices, funds that stand in for young ones in past crises, large companies, national share indices
 FUNDS = 'XGLE.DE SPY EFA EEM VGK QQQ SMH XLV XLE XLU XLK XLF XLI XLY XLP XLB XLRE XLC ITA'.split()
 COMPANIES = 'AAPL NVDA MSFT GOOG AMZN AVGO META LLY TSLA BRK-B JPM MU AMD WMT PLTR INTC CSCO TSM SMSN.L V BAC'.split()
+BOND_FUNDS = 'SHY IEF TLT IS0L.DE IGLT.L BWX EMB EUN5.DE EUNW.DE LQD HYG SLXX.L CEMB'.split()
+# Single bonds of the page Fixed income: ISIN and market (MOTX: MOT, ETLX: EuroTLX)
+BONDS = '''DE000BU25075-MOTX DE000BU27022-MOTX DE000BU2Z072-MOTX DE000BU2T000-MOTX DE000BU2D012-MOTX FR0014018OI0-MOTX FR0014018YR0-MOTX FR0014016CV2-MOTX IT0005671273-MOTX
+IT0005648149-MOTX IT0005668238-MOTX ES00000120N0-MOTX NL0000102234-MOTX GR0114033583-MOTX XS3268043554-MOTX XS3269555234-MOTX XS2330503694-MOTX XS2330514899-MOTX US912810FJ26-ETLX
+US912810FM54-ETLX US912810PT97-ETLX US912810UG12-ETLX US900123DA57-ETLX US900123DD96-ETLX US037833BH21-ETLX US037833DD98-ETLX US023135AP19-ETLX XS2937307929-ETLX XS2937308067-ETLX
+XS2739132897-ETLX IT0005521171-MOTX XS2581393134-ETLX XS0161100515-ETLX XS2438616240-ETLX XS0306646042-ETLX'''.split()
+BONDS_UNTIL = 12 * 60
 COUNTRIES = '^GSPC 000300.SS ^TWII ^KS11 ^N225 ^HSI ^NSEI ^GDAXI ^FCHI FTSEMIB.MI ^AEX ^IBEX ^FTSE ^SSMI ^GSPTSE ^AXJO ^STOXX'.split()
 LAB_INDICES = '^NDX BTC-USD'.split()
 SECTORS = 'technology financial-services healthcare consumer-cyclical communication-services industrials consumer-defensive energy basic-materials real-estate utilities'.split()
@@ -259,7 +266,78 @@ def background(ticker):
             return {'sectors': {k: num(v) for k, v in (f.sector_weightings or {}).items()},
                     'top': [[str(s), str(r.get('Name') or s), num(r.get('Holding Percent'))] for s, r in top.iterrows()] if top is not None else []}
         part('fund', fund)
+    if ticker in BOND_FUNDS or ticker == 'XGLE.DE':
+        def bond():
+            f = t.funds_data
+            h, r = f.bond_holdings, f.bond_ratings
+            got = {str(i): num(x.iloc[0]) for i, x in h.iterrows()} if h is not None else {}
+            return {'duration': got.get('Duration'), 'maturity': got.get('Maturity'), 'ratings': {k: num(v) for k, v in (r or {}).items() if num(v)}}
+        part('bond', bond)
     return out
+
+
+def bond_history(sym):
+    """Closing prices of one bond over two years, from the download on its Euronext page; else the latest one on Borsa Italiana's page."""
+    isin, mic = sym.split('-')
+    end = NOW.date()
+    q = urllib.parse.urlencode({'format': 'csv', 'decimal_separator': '.', 'date_form': 'd/m/Y', 'op': '', 'adjusted': 'Y', 'base100': '', 'startdate': (end - dt.timedelta(days=730)).isoformat(), 'enddate': end.isoformat()})
+    try:
+        req = urllib.request.Request(f'https://live.euronext.com/en/ajax/AwlHistoricalPrice/getFullDownloadAjax/{sym}?{q}', headers={'User-Agent': 'Mozilla/5.0 (portfolio-lab)', 'Referer': f'https://live.euronext.com/en/product/bonds/{sym}'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            lines = r.read().decode('utf-8-sig').splitlines()
+        head = next(i for i, x in enumerate(lines) if x.strip('"').startswith('Date'))
+        names, rows = [c.strip('"') for c in lines[head].split(';')], {}
+        k = names.index('Close')
+        for x in lines[head + 1:]:
+            c = [y.strip('"') for y in x.split(';')]
+            if len(c) > k and num(c[k]):
+                rows[dt.datetime.strptime(c[0], '%d/%m/%Y').date().isoformat()] = num(c[k])
+        if rows:
+            return {'d': sorted(rows), 'c': [rows[d] for d in sorted(rows)], 'src': 'Euronext'}
+    except Exception as e:
+        print(' ', sym, 'euronext', type(e).__name__, str(e)[:100])
+    path = 'eurotlx' if mic == 'ETLX' else 'mot/btp' if isin.startswith('IT000') and isin != 'IT0005521171' else 'mot/euro-obbligazioni'
+    text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', get(f'https://www.borsaitaliana.it/borsa/obbligazioni/{path}/scheda/{sym}.html?lang=en', 20).decode('utf-8', 'replace')))
+    m = re.search(r'Reference price\s+([\d.,]+)\s+Reference price date\s+(\d{2})/(\d{2})/(\d{4})', text)
+    if not m:
+        raise ValueError('no reference price')
+    return {'d': [f'{m[4]}-{m[3]}-{m[2]}'], 'c': [float(m[1].replace(',', ''))], 'src': 'Borsa Italiana'}
+
+
+def bond_prices(old):
+    """ISIN -> closing prices. What a source does not give any more is kept from the last file."""
+    out, misses = dict(old), 0
+    for sym in sorted(BONDS, key=lambda s: s.split('-')[0] in old):
+        if left(BONDS_UNTIL) < 0 or misses >= 6:
+            break
+        isin = sym.split('-')[0]
+        try:
+            new = within(45, bond_history, sym)
+            misses = 0
+        except Exception as e:
+            misses += 1
+            print(' ', sym, str(e)[:100])
+            continue
+        had = out.get(isin) or {'d': [], 'c': []}
+        both = {**dict(zip(had['d'], had['c'])), **dict(zip(new['d'], new['c']))}
+        days = sorted(both)[-560:]
+        out[isin] = {'d': days, 'c': [both[d] for d in days], 'src': new['src']}
+        time.sleep(.5)
+    print(f'bonds after {time.monotonic() - START:.0f} seconds: {len(out)} of {len(BONDS)}, last {max([x["d"][-1] for x in out.values()] or ["never"])}')
+    return out
+
+
+def stability():
+    """Political stability by country, World Bank (Worldwide Governance Indicators)."""
+    for code, more in (('GOV_WGI_PV.EST', ''), ('PV.EST', '&source=3'), ('PV.EST', '')):
+        try:
+            j = json.loads(within(40, get, f'https://api.worldbank.org/v2/country/all/indicator/{code}?format=json&mrnev=1&per_page=400{more}', 30))
+            v = {x['countryiso3code']: [round(float(x['value']), 2), x['date']] for x in j[1] or [] if x.get('value') is not None and x.get('countryiso3code')}
+            if v:
+                return v
+        except Exception as e:
+            print('stability', code, str(e)[:100])
+    return None
 
 
 def sector(key):
@@ -315,7 +393,7 @@ def main():
     lab_old = old.get('lab') or {}
     mine = tickers(open('tickers.txt', encoding='utf-8').read())
     listed = {t for t, _, _ in mine}
-    extra = [(t, t, 'extra') for t in dict.fromkeys(LAB_INDICES + FUNDS + COMPANIES + COUNTRIES) if t not in listed]
+    extra = [(t, t, 'extra') for t in dict.fromkeys(LAB_INDICES + FUNDS + BOND_FUNDS + COMPANIES + COUNTRIES) if t not in listed]
     known = {t for t, x in old.get('series', {}).items() if 'div' in x}
     extra.sort(key=lambda x: x[0] in known)               # what was never loaded comes first, so gaps close run by run
     series, failed, pauses = {}, [], 0
@@ -349,7 +427,7 @@ def main():
     dates, packed = pack(series)
     lab = {'long': {t: s['long'] for t, s in series.items() if s['long']['d']}, 'info': {}, 'sectors': {}, 'web': {}}
     lab['info'], lab['sectors'] = dict(lab_old.get('info') or {}), dict(lab_old.get('sectors') or {})
-    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index')] + COMPANIES)
+    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index')] + COMPANIES + BOND_FUNDS + ['XGLE.DE'])
     misses = 0
     for t in sorted(todo, key=lambda t: t in lab['info']):
         if left(BACKGROUND_UNTIL) < 0 or misses >= 4:
@@ -377,6 +455,7 @@ def main():
         except Exception as e:
             print(name, str(e)[:120])
     consumer_prices(lab['web'])
+    lab['bonds'], lab['stability'] = bond_prices(lab_old.get('bonds') or {}), stability() or lab_old.get('stability') or {}
     out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed], 'lab': lab}
     try:
         out['inflation'] = inflation(lab['web']['fred.stlouisfed.org?CP0000EZ19M086NEST'])
