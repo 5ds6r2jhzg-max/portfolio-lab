@@ -1,0 +1,39 @@
+# The app asks for prices of an instrument with an issue called "Prices: SPM.MI IT0005495657, XS2438616240-ETLX".
+# Only the two owners count. The title is data: it is read by a pattern and never run.
+name: Asked prices
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+  actions: write
+concurrency: asked
+jobs:
+  add:
+    if: startsWith(github.event.issue.title, 'Prices:') && contains(fromJSON('["5ds6r2jhzg-max", "FlaSbra"]'), github.event.issue.user.login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add the lines and start the price job
+        env:
+          TITLE: ${{ github.event.issue.title }}
+          NUMBER: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          ok = re.compile(r"(?:[A-Z]{2}[A-Z0-9]{9}\d-(?:MOTX|ETLX)|[A-Z0-9^][A-Z0-9.\-=^]{0,14}(?: [A-Z]{2}[A-Z0-9]{9}\d)?)")
+          asked = [" ".join(x.split()) for x in os.environ["TITLE"].split(":", 1)[1].split(",")][:20]
+          have = open("asked.txt", encoding="utf-8").read().splitlines() if os.path.exists("asked.txt") else ["# Instruments the app asked for: Yahoo ticker and ISIN, or ISIN-MARKET of a bond"]
+          new = [x for x in dict.fromkeys(asked) if ok.fullmatch(x) and x not in have]
+          open("asked.txt", "w", encoding="utf-8").write("\n".join(have + new) + "\n")
+          print("added", new)
+          PY
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add asked.txt
+          git diff --cached --quiet || { git commit -qm "Prices asked for by the app" && git pull -q --rebase && git push -q; }
+          gh workflow run market.yml
+          gh issue close "$NUMBER" --comment "Added. The prices come with the next price file, in about 20 minutes: then press Update in the app."

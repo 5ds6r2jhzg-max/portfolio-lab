@@ -92,6 +92,30 @@ def tickers(text):
     return out
 
 
+def asked():
+    """What the app asked for, from asked.txt: ({ticker: ISIN or ''}, [ISIN-MARKET of bonds])."""
+    try:
+        lines = open('asked.txt', encoding='utf-8').read().split('\n')
+    except OSError:
+        return {}, []
+    shares, bonds = {}, []
+    for x in lines[:200]:
+        w = x.split('#')[0].split()
+        if w and re.fullmatch(r'[A-Z]{2}[A-Z0-9]{9}\d-(MOTX|ETLX)', w[0]):
+            bonds.append(w[0])
+        elif w and re.fullmatch(r'[A-Z0-9^][A-Z0-9.\-=^]{0,14}', w[0]):
+            shares[w[0]] = w[1] if len(w) > 1 else ''
+    return shares, bonds
+
+
+def by_isin(isin, like):
+    """Another Yahoo ticker of the same security, on the exchange asked for if possible."""
+    q = json.loads(within(20, get, f'https://query2.finance.yahoo.com/v1/finance/search?q={isin}&quotesCount=8&newsCount=0', 15)).get('quotes') or []
+    found = [x['symbol'] for x in q if x.get('symbol')]
+    end = like.rpartition('.')[2] if '.' in like else ''
+    return next((s for s in found if '.' in s and s.rpartition('.')[2] == end), None) or (found[0] if found else None)
+
+
 def complete(day, ticker, now):
     """A bar of today counts only once its market has closed."""
     if day < now.date().isoformat():
@@ -182,6 +206,7 @@ def live():
         finally:
             time.sleep(.2)
     listed = tickers(open('tickers.txt', encoding='utf-8').read())
+    listed += [(t, t, 'asked') for t in list(asked()[0])[:40] if t not in {x[0] for x in listed}]
     for t, _, _ in listed:
         if busy < 3:
             x = ask(t)
@@ -367,9 +392,16 @@ def bond_prices(old):
             new = within(45, bond_history, sym)
             misses = 0
         except Exception as e:
-            misses += 1
-            print(' ', sym, str(e)[:100])
-            continue
+            new = None
+            if sym in asked()[1] and isin not in out:        # a bond asked for may trade on the other market
+                try:
+                    new = within(45, bond_history, f"{isin}-{'ETLX' if sym.endswith('MOTX') else 'MOTX'}")
+                except Exception:
+                    pass
+            if not new:
+                misses += sym not in asked()[1]
+                print(' ', sym, str(e)[:100])
+                continue
         had = out.get(isin) or {'d': [], 'c': []}
         both = {**dict(zip(had['d'], had['c'])), **dict(zip(new['d'], new['c']))}
         days = sorted(both)[-560:]
@@ -708,6 +740,9 @@ def main():
     lab_old = old.get('lab') or {}
     unsqueeze(lab_old)
     mine = tickers(open('tickers.txt', encoding='utf-8').read())
+    isins, more_bonds = asked()
+    mine += [(t, t, 'asked') for t in isins if t not in {x[0] for x in mine}]
+    BONDS.extend(b for b in more_bonds if b not in BONDS)
     listed = {t for t, _, _ in mine}
     extra = [(t, t, 'extra') for t in dict.fromkeys(LAB_INDICES + FUNDS + BOND_FUNDS + COMPANIES + COUNTRIES) if t not in listed]
     known = {t for t, x in old.get('series', {}).items() if 'div' in x}
@@ -727,6 +762,13 @@ def main():
                         s = closes(t)
                     except Busy:
                         pass
+        if s is None and isins.get(t) and t not in known and pauses < 3:
+            try:                                             # the ticker is wrong, but the ISIN may lead to the right one
+                other = by_isin(isins[t], t)
+                s = closes(other) if other else None
+                print(t, isins[t], '->', other)
+            except Exception as e:
+                print(t, 'by ISIN', type(e).__name__, str(e)[:100])
         if s is None:
             failed.append(t)
             if t not in known:
@@ -736,14 +778,14 @@ def main():
         else:
             print(t, len(s['rows']), 'days, last', max(s['rows']))
             time.sleep(.3)
-        series[t] = {**s, 'name': name if group != 'extra' else s.get('full') or t, 'group': group}
+        series[t] = {**s, 'name': name if group not in ('extra', 'asked') else s.get('full') or t, 'group': group}
     print(f'prices after {time.monotonic() - START:.0f} seconds: {len(series)} loaded, {len(failed)} not')
     if not any(t in series for t in listed):
         sys.exit('No prices were loaded. The last file stays. The lines above say why.')
     dates, packed = pack(series)
     lab = {'long': {t: s['long'] for t, s in series.items() if s['long']['d']}, 'info': {}, 'sectors': {}, 'web': {}}
     lab['info'], lab['sectors'] = dict(lab_old.get('info') or {}), dict(lab_old.get('sectors') or {})
-    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index')] + COMPANIES + BOND_FUNDS + ['XGLE.DE'])
+    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index', 'asked')] + COMPANIES + BOND_FUNDS + ['XGLE.DE'])
     misses = 0
     for t in sorted(todo, key=lambda t: t in lab['info']):
         if left(BACKGROUND_UNTIL) < 0 or misses >= 4:
@@ -782,7 +824,7 @@ def main():
     large_companies(lab['info'], lab['small'])
     lab['owners'] = big_owners(lab['info'], lab_old.get('owners') or {})
     lab['usd'] = {**(lab_old.get('usd') or {}), **dollars(lab['info'])}
-    out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed], 'lab': lab}
+    out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed] + [b for b in more_bonds if b.split('-')[0] not in lab['bonds'] and not (lab['gov'].get('b') or {}).get(b.split('-')[0], {}).get('d')], 'lab': lab}
     try:
         out['inflation'] = inflation(lab['web']['fred.stlouisfed.org?CP0000EZ19M086NEST'])
     except Exception:
