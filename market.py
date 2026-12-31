@@ -45,12 +45,11 @@ IT0005648149-MOTX IT0005668238-MOTX ES00000120N0-MOTX NL0000102234-MOTX GR011403
 US912810FM54-ETLX US912810PT97-ETLX US912810UG12-ETLX US900123DA57-ETLX US900123DD96-ETLX US037833BH21-ETLX US037833DD98-ETLX US023135AP19-ETLX XS2937307929-ETLX XS2937308067-ETLX
 XS2739132897-ETLX IT0005521171-MOTX XS2581393134-ETLX XS0161100515-ETLX XS2438616240-ETLX XS0306646042-ETLX'''.split()
 BONDS_UNTIL, COMPANIES_UNTIL = 10 * 60, 17 * 60
-IMF = 'NGDP_RPCH PCPIPCH LUR GGXWDG_NGDP BCA_NGDPD NGDPD NGDPDPC LP'.split()
 # Large listed companies by country, chosen by hand; the pages order them by market value. The country comes from Yahoo.
 LARGE = '''ORCL MA XOM JNJ NFLX SAP.DE SIE.DE ALV.DE DTE.DE MUV2.DE RHM.DE MBG.DE BMW.DE VOW3.DE ENR.DE DB1.DE BAS.DE IFX.DE DBK.DE
 MC.PA RMS.PA OR.PA SU.PA TTE.PA SAN.PA AI.PA SAF.PA BNP.PA EL.PA CS.PA DG.PA HO.PA ASML.AS PRX.AS AIR.PA INGA.AS ADYEN.AS HEIA.AS STLAM.MI AD.AS WKL.AS PHIA.AS
 ISP.MI UCG.MI ENEL.MI ENI.MI G.MI RACE.MI LDO.MI PST.MI TRN.MI PRY.MI SRG.MI MONC.MI TIT.MI BAMI.MI ITX.MC SAN.MC BBVA.MC IBE.MC CABK.MC FER.MC AENA.MC ELE.MC TEF.MC AMS.MC REP.MC
-AZN.L SHEL.L HSBA.L ULVR.L RR.L BATS.L RIO.L BP.L GSK.L BA.L REL.L NG.L BARC.L LSEG.L DGE.L LLOY.L NESN.SW NOVN.SW ROG.SW UBSG.SW ZURN.SW CFR.SW ABBN.SW HOLN.SW SREN.SW LONN.SW
+AZN.L SHEL.L HSBA.L ULVR.L RR.L BATS.L RIO.L BP.L GSK.L BA.L REL.L NG.L BARC.L LSEG.L DGE.L LLOY.L NESN.SW NOVN.SW RO.SW ROG.SW UBSG.SW ZURN.SW CFR.SW ABBN.SW HOLN.SW SREN.SW LONN.SW
 7203.T 8306.T 6758.T 9984.T 6501.T 9983.T 8035.T 6861.T 9432.T 7974.T 8316.T 4063.T 0700.HK 9988.HK 1398.HK 0939.HK 601288.SS 600519.SS 0857.HK 3690.HK 300750.SZ 1211.HK 1810.HK 0941.HK 3988.HK PDD
 005930.KS 000660.KS 373220.KS 207940.KS 005380.KS 000270.KS 035420.KS 068270.KS 105560.KS 2317.TW 2454.TW 2308.TW 2882.TW
 RELIANCE.NS HDFCBANK.NS TCS.NS BHARTIARTL.NS ICICIBANK.NS SBIN.NS INFY.NS HINDUNILVR.NS ITC.NS LT.NS RY.TO SHOP.TO TD.TO ENB.TO BN.TO BMO.TO CNQ.TO CP.TO CNR.TO BNS.TO
@@ -378,6 +377,8 @@ def rows_of(text):
             continue
         px = (p1 or p2 or '').replace('.', '').replace(',', '.') if ',' in (p1 or p2 or '') else (p1 or p2)
         px = num(px) if px else None
+        if px is not None and px < 15:                     # without a last price the coupon stands in its place
+            px = None
         old = out.get(isin)
         if not old or (px and not old[1]):
             out[isin] = (name.strip(), px, '-'.join(reversed(day.split('/'))))
@@ -388,14 +389,14 @@ def terms_of(isin, name, maturity, land):
     """What the name says: coupon, how it pays, currency. None when it is no bond of this kind."""
     pc = re.search(r'(\d+(?:[.,]\d+)?) ?%', name)
     low = name.lower()
-    kind = ('linked' if re.search(r'btpi|btp-?i\b|bundei|bobli|oatei|oati\b|italia|infl|linked|tips|btp si|\bi/l\b', low) else 'floating' if re.search(r'cct|\bfr\b|\btv\b|float|eur ?\d?m', low) else 'steps' if re.search(r'valore|futura|piu|\bsc\b|\bmc\b|step', low)
+    kind = ('linked' if re.search(r'btpi|btp-?i\b|obligacionesei|bonosei|bundei|bobli|oatei|oati\b|italia|infl|linked|tips|btp si|\bi/l\b', low) else 'floating' if re.search(r'cct|\bfr\b|\btv\b|float|eur ?\d?m', low) else 'steps' if re.search(r'valore|futura|piu|\bsc\b|\bmc\b|step', low)
             else 'zero' if re.search(r'strip|\bzc\b|^bot|^ctz', low) else 'plain')
     coupon = float(pc[1].replace(',', '.')) if pc else 0.0 if kind == 'zero' else None
     if kind == 'plain' and coupon is None:
         return None
-    ccy = re.search(r'\b(eur|usd|gbp|chf|sek|nok|dkk|pln|try|mxn|brl|zar)\b', low)
-    ccy = ccy[1].upper() if ccy else 'GBP' if isin[:2] == 'GB' else 'USD' if isin[:2] == 'US' else 'EUR'
-    freq = 2 if land == 'Italy' or ccy in ('USD', 'GBP') else 1
+    ccy = re.search(r'\b(eur|usd|gbp|chf|sek|nok|dkk|pln|try|mxn|brl|zar|aud|cad|nzd|cny|inr|idr|czk|huf|ron|ils|jpy|rub)\b', low)
+    ccy = ccy[1].upper() if ccy else {'GB': 'GBP', 'US': 'USD', 'AU': 'AUD', 'CA': 'CAD', 'NZ': 'NZD'}.get(isin[:2], 'EUR')
+    freq = 2 if land == 'Italy' or ccy in ('USD', 'GBP', 'AUD', 'CAD', 'NZD', 'MXN') else 1
     return {'n': name, 'land': land, 'ccy': ccy, 'cp': coupon, 'f': freq, 'm': maturity, 'k': kind, 'green': bool(re.search('green', low))}
 
 
@@ -480,26 +481,38 @@ def governments(old):
 
 
 def economies():
-    """Figures of all countries from the IMF's World Economic Outlook: {code: {ISO: {year: value}}}"""
+    """The IMF's World Economic Outlook for all countries: {code: {ISO: {year: value}}}, and the edition. The IMF's own address
+    refuses automatic requests; this is the open copy of the same figures kept by DataHub."""
     out = {}
-    for code in IMF:
-        try:
-            v = json.loads(within(40, get, f'https://www.imf.org/external/datamapper/api/v1/{code}', 30))['values'][code]
-            out[code] = {k: {y: round(float(z), 2) for y, z in x.items() if NOW.year - 7 <= int(y) <= NOW.year + 1 and num(z) is not None} for k, x in v.items() if len(k) == 3}
-        except Exception as e:
-            print('imf', code, type(e).__name__, str(e)[:100])
-    if 'GGXWDG_NGDP' not in out:                       # the World Bank has the same kind of figure for fewer countries
-        try:
-            j = json.loads(within(60, get, f'https://api.worldbank.org/v2/country/all/indicator/GC.DOD.TOTL.GD.ZS?format=json&per_page=4000&date={NOW.year - 7}:{NOW.year}', 50))
-            d = {}
-            for x in j[1] or []:
-                if x.get('value') is not None and x.get('countryiso3code'):
-                    d.setdefault(x['countryiso3code'], {})[x['date']] = round(float(x['value']), 1)
-            out['WB_DEBT'] = d
-        except Exception as e:
-            print('world bank debt', str(e)[:100])
+    try:
+        rows = csv.DictReader(io.StringIO(within(60, get, 'https://raw.githubusercontent.com/datasets/imf-world-economic-outlook/main/data/weo-by-country.csv', 50).decode()))
+        for x in rows:
+            if NOW.year - 7 <= int(x['year']) <= NOW.year + 1:
+                out['edition'] = x['weo_vintage']
+                for code, col in (('NGDP_RPCH', 'gdp_growth'), ('PCPIPCH', 'inflation'), ('LUR', 'unemployment'), ('GGXWDG_NGDP', 'gov_debt')):
+                    v = num(x[col])
+                    if v is not None:
+                        out.setdefault(code, {}).setdefault(x['iso3'], {})[x['year']] = v
+    except Exception as e:
+        print('imf', type(e).__name__, str(e)[:100])
     print('economies:', {k: len(v) for k, v in out.items()})
     return out
+
+
+DAY0 = dt.date(2000, 1, 1)
+
+
+def squeeze(lab):
+    """Days as numbers since 2000, which takes a third of the room."""
+    for x in [*((lab.get('gov') or {}).get('b') or {}).values(), *(lab.get('small') or {}).values()]:
+        if x.get('d') and isinstance(x['d'][0], str):
+            x['d'] = [(dt.date.fromisoformat(d) - DAY0).days for d in x['d']]
+
+
+def unsqueeze(lab):
+    for x in [*((lab.get('gov') or {}).get('b') or {}).values(), *(lab.get('small') or {}).values()]:
+        if x.get('d') and not isinstance(x['d'][0], str):
+            x['d'] = [(DAY0 + dt.timedelta(days=d)).isoformat() for d in x['d']]
 
 
 def large_companies(info, small):
@@ -608,6 +621,7 @@ def main():
     except Exception:
         old = {}
     lab_old = old.get('lab') or {}
+    unsqueeze(lab_old)
     mine = tickers(open('tickers.txt', encoding='utf-8').read())
     listed = {t for t, _, _ in mine}
     extra = [(t, t, 'extra') for t in dict.fromkeys(LAB_INDICES + FUNDS + BOND_FUNDS + COMPANIES + COUNTRIES) if t not in listed]
@@ -693,6 +707,7 @@ def main():
             out['news'] += headlines(source, within(20, get, url, 15))
         except Exception as e:
             print(source, e)
+    squeeze(lab)
     json.dump(out, open('market.json', 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False, default=str)
     print(len(series), 'series,', len(dates), 'days,', os.path.getsize('market.json') // 1000, 'kB, failed:', failed)
 
