@@ -88,14 +88,27 @@ async function start({bundle, files, base, marketUrl}) {
   setTimeout(() => after(again, marketUrl, files).catch(console.error), again ? 900 : 3000);
   return {html, empty: bridge.empty(), market: !!marketAt || py.FS.analyzePath('/market.json').exists};
 }
+// A download from another site; pages that need the same one at once share it.
+const coming = new Map();
+function outside(url) {
+  if (!coming.has(url)) coming.set(url, (async () => { try { const x = await fetch(url, {credentials: 'omit', signal: AbortSignal.timeout(20000)}); return [x.status, await x.text()]; } catch { return [0, '']; } finally { setTimeout(() => coming.delete(url), 30000); } })());
+  return coming.get(url);
+}
+let asked = 0;
+async function question(path) {
+  const id = ++asked;
+  for (;;) {
+    const [status, text] = JSON.parse(bridge.ask(id, path));
+    if (status) { setTimeout(pump, 30); return {status, text}; }
+    bridge.page_fetched(id, text, ...await outside(text));
+  }
+}
 // Runs one job. When it needs a download, that happens here while the pages go on working.
 async function one() {
   for (;;) {
     const r = bridge.step();
     if (typeof r !== 'string') return r;
-    let status = 0, text = '';
-    try { const x = await fetch(r, {credentials: 'omit', signal: AbortSignal.timeout(25000)}); text = await x.text(); status = x.status; } catch {}
-    bridge.fetched(r, status, text);
+    bridge.fetched(r, ...await outside(r));
   }
 }
 async function pump() {
@@ -157,4 +170,8 @@ const todo = {
 };
 // One at a time, in order.
 let line = Promise.resolve();
-onmessage = ({data}) => { line = line.then(async () => { try { postMessage({id: data.id, ok: await todo[data.do](data)}); } catch (e) { console.error(e); postMessage({id: data.id, error: String(e.message || e).split('\n').filter(Boolean).pop()}); } }); };
+onmessage = ({data}) => {
+  const reads = data.do === 'api' && data.method === 'GET';      // reading may wait for another site without stopping what comes after it
+  const run = async () => { try { postMessage({id: data.id, ok: await (reads ? question(data.path) : todo[data.do](data))}); } catch (e) { console.error(e); postMessage({id: data.id, error: String(e.message || e).split('\n').filter(Boolean).pop()}); } };
+  if (reads) line.then(run); else line = line.then(run);
+};
