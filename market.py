@@ -458,6 +458,8 @@ def governments(old):
         new = state_bonds()
         if len(new) > max(40, len(have) * .6):
             have, day = {k: {**v, **{x: have[k][x] for x in ('d', 'c', 'asked') if x in have.get(k, {})}} for k, v in new.items()}, NOW.date().isoformat()
+    for isin, x in have.items():                         # the names are read anew each time, so a better reading counts at once
+        x.update(terms_of(isin, x['n'], x['m'], x['land']) or {})
     misses, done = 0, 0
     for isin in sorted(have, key=lambda k: (have[k].get('asked') or '', abs(10 - (dt.date.fromisoformat(have[k]['m']) - NOW.date()).days / 365))):
         x = have[isin]
