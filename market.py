@@ -132,20 +132,44 @@ def closes(ticker, now=NOW):
     return None
 
 
+def quote(ticker):
+    m = json.loads(within(20, get, f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?range=1d&interval=1d', 15))['chart']['result'][0]['meta']
+    when = m['regularMarketTime']
+    return {'p': float(m['regularMarketPrice']), 't': when, 'd': dt.datetime.fromtimestamp(when + m.get('gmtoffset', 0), dt.timezone.utc).date().isoformat(), 'c': m.get('currency') or ''}
+
+
+OTHER_EXCHANGES = ('SG', 'MU', 'F')      # Stuttgart, Munich, Frankfurt floor: the same shares and funds, traded longer than on Xetra
+
+
 def live():
-    """The latest price of each line in tickers.txt, for the dashboard during the day. One small request each."""
+    """The latest price of each line in tickers.txt, for the dashboard during the day. Where Xetra is closed, the newest
+    price of the same security on another German exchange counts, if it is close to the one on Xetra."""
     out, busy = {}, 0
-    for t, _, _ in tickers(open('tickers.txt', encoding='utf-8').read()):
+
+    def ask(t):
+        nonlocal busy
         try:
-            m = json.loads(within(20, get, f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(t)}?range=1d&interval=1d', 15))['chart']['result'][0]['meta']
-            when = m['regularMarketTime']
-            out[t] = {'p': float(m['regularMarketPrice']), 't': when, 'd': dt.datetime.fromtimestamp(when + m.get('gmtoffset', 0), dt.timezone.utc).date().isoformat(), 'c': m.get('currency') or ''}
+            return quote(t)
         except Exception as e:
             print(t, type(e).__name__, str(e)[:120])
             busy += '429' in str(e)
-            if busy >= 3:
+        finally:
+            time.sleep(.2)
+    listed = tickers(open('tickers.txt', encoding='utf-8').read())
+    for t, _, _ in listed:
+        if busy < 3:
+            x = ask(t)
+            if x:
+                out[t] = x
+    for t in [t for t in out if t.endswith('.DE') and time.time() - out[t]['t'] > 2700]:
+        main = out[t]
+        for place in OTHER_EXCHANGES:
+            if busy >= 3 or left(5 * 60) < 0:
                 break
-        time.sleep(.2)
+            x = ask(f'{t[:-3]}.{place}')
+            if x and x['c'] == main['c'] and x['t'] > out[t]['t'] and .9 < x['p'] / main['p'] < 1.1:
+                out[t] = {**x, 'at': place}
+        print(t, main['p'], main['d'], '->', out[t]['p'], out[t]['d'], out[t].get('at', 'Xetra'))
     print(len(out), 'prices')
     if not out:
         sys.exit('No prices were loaded.')
