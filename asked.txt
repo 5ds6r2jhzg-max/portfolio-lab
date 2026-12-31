@@ -1,3 +1,1 @@
 # Instruments the app asked for: Yahoo ticker and ISIN, or ISIN-MARKET of a bond
-UCG.MI IT0005239360
-CSSPXX.MI IE00B5BMR087
