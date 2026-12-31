@@ -1,0 +1,22 @@
+# One line per price series: Yahoo ticker | name | group
+# Groups: holding, index, market. Add a line for each new holding.
+SXR8.DE | S&P 500 (iShares, EUR) | index
+VWCE.DE | FTSE All-World (Vanguard, EUR) | index
+SXRV.DE | Nasdaq 100 (iShares, EUR) | index
+EUNL.DE | MSCI World (iShares, EUR) | index
+XAIX.DE | AI & Big Data (Xtrackers) | holding
+VGWL.DE | FTSE All-World Dist (Vanguard) | holding
+AMZ.DE | Amazon | holding
+STLAM.MI | Stellantis | holding
+LDO.MI | Leonardo | holding
+DIS | Walt Disney | holding
+FTSEMIB.MI | FTSE MIB | market
+^GSPC | S&P 500 (USD) | market
+^STOXX50E | Euro Stoxx 50 | market
+EURUSD=X | Dollars per euro | market
+EURGBP=X | Pounds per euro | market
+EURCHF=X | Swiss francs per euro | market
+BZ=F | Brent oil, USD | market
+GC=F | Gold, USD | market
+^VIX | VIX, expected US volatility | market
+^TNX | US 10-year yield, % | market
