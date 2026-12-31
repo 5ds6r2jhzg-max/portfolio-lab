@@ -576,7 +576,7 @@ def site(url):
     return re.sub(r'^https?://(www\.)?|/.*$', '', url or '').lower()
 
 
-NOBODY = re.compile(r'^(q\d+|(institutional |private |retail )?(investors?|shareholders?)|treasury (stock|shares?)|free float|public|others?)$', re.I)
+NOBODY = re.compile(r'^(q\d+|(institutional |private |retail )?(investors?|shareholders?)|treasury (stock|shares?)|(free|public) float|public|employee stock ownership|others?)$', re.I)
 
 
 def big_owners(info, old):
