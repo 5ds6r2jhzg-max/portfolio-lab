@@ -54,14 +54,14 @@ async function saveFile() {
 }
 const DAY = 864e5;
 async function remind() {
-  const main = document.querySelector('#view'); if (!main) return;
+  const place = document.querySelector('#tells'); if (!place) return;
   const mark = document.body.classList.contains('guest') ? '' : await ask('mark').catch(() => ''), last = memo('pl-backup'), old = document.getElementById('bk');
   const due = mark && last?.mark !== mark && (!last || Date.now() - last.at > 3 * DAY) && Date.now() > (memo('pl-backup-later') || 0);
   if (!due) return old?.remove();
   if (old) return;
   const d = document.createElement('div'); d.id = 'bk'; d.className = 'owner'; d.setAttribute('role', 'status');
   d.innerHTML = `<p><b>${last ? 'New entries since the last backup file' : 'No backup file yet'}</b> ${last ? `of ${new Date(last.at).toLocaleDateString('en-GB', {day: 'numeric', month: 'long'})}.` : ''} The portfolio is stored only on this device and is lost if the app is removed.</p><span><button class="btn primary" id="bk-save">Save a backup file</button> <button class="btn ghost" id="bk-later">Later</button></span>`;
-  main.before(d);
+  place.prepend(d);
   d.querySelector('#bk-save').onclick = () => saveFile().catch(console.error);
   d.querySelector('#bk-later').onclick = () => { memo('pl-backup-later', Date.now() + 3 * DAY); d.remove(); };
 }

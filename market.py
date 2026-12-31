@@ -747,7 +747,7 @@ def main():
     extra = [(t, t, 'extra') for t in dict.fromkeys(LAB_INDICES + FUNDS + BOND_FUNDS + COMPANIES + COUNTRIES) if t not in listed]
     known = {t for t, x in old.get('series', {}).items() if 'div' in x}
     extra.sort(key=lambda x: x[0] in known)               # what was never loaded comes first, so gaps close run by run
-    series, failed, pauses = {}, [], 0
+    series, failed, pauses, real = {}, [], 0, {}
     for t, name, group in mine + extra:
         s = None
         if left(PRICES_UNTIL) > 0 and pauses < 3:
@@ -766,6 +766,7 @@ def main():
             try:                                             # the ticker is wrong, but the ISIN may lead to the right one
                 other = by_isin(isins[t], t)
                 s = closes(other) if other else None
+                real[t] = other
                 print(t, isins[t], '->', other)
             except Exception as e:
                 print(t, 'by ISIN', type(e).__name__, str(e)[:100])
@@ -785,12 +786,12 @@ def main():
     dates, packed = pack(series)
     lab = {'long': {t: s['long'] for t, s in series.items() if s['long']['d']}, 'info': {}, 'sectors': {}, 'web': {}}
     lab['info'], lab['sectors'] = dict(lab_old.get('info') or {}), dict(lab_old.get('sectors') or {})
-    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index', 'asked')] + COMPANIES + BOND_FUNDS + ['XGLE.DE'])
+    todo = dict.fromkeys([t for t, _, g in mine if g in ('holding', 'index', 'asked')] + COMPANIES + BOND_FUNDS + ['XGLE.DE'] + [t for t, s in series.items() if s['type'] in ('ETF', 'MUTUALFUND')])
     misses = 0
     for t in sorted(todo, key=lambda t: t in lab['info']):
         if left(BACKGROUND_UNTIL) < 0 or misses >= 4:
             break
-        got = background(t)
+        got = background(real.get(t, t))
         misses = 0 if got.get('info') else misses + 1
         if got:
             lab['info'][t] = {**lab['info'].get(t, {}), **got}
