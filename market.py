@@ -565,46 +565,70 @@ def large_companies(info, small):
     print(f'large companies after {time.monotonic() - START:.0f} seconds: {done} asked, {sum(1 for t in LARGE if t in info)} of {len(LARGE)} known')
 
 
+def wikidata(q):
+    req = urllib.request.Request('https://query.wikidata.org/sparql', data=urllib.parse.urlencode({'query': q, 'format': 'json'}).encode(),
+                                 headers={'User-Agent': 'portfolio-lab/1.0 (https://github.com/5ds6r2jhzg-max/portfolio-lab)', 'Accept': 'application/sparql-results+json'})
+    with urllib.request.urlopen(req, timeout=55) as r:
+        return json.loads(r.read())['results']['bindings']
+
+
+def site(url):
+    return re.sub(r'^https?://(www\.)?|/.*$', '', url or '').lower()
+
+
+NOBODY = re.compile(r'^(q\d+|(institutional |private |retail )?(investors?|shareholders?)|treasury (stock|shares?)|free float|public|others?)$', re.I)
+
+
 def big_owners(info, old):
-    """Large shareholders by name from Wikidata, where a share is given: {symbol: [[name, share, date], ...]}. Found by the company's website, once a week."""
-    if old.get('day', '') >= (NOW.date() - dt.timedelta(days=6)).isoformat() and old.get('v'):
+    """Large shareholders with their share, and founders, by name from Wikidata; the company is found by its website. Once a week.
+    v: {symbol: [[name, share, date], ...]}, founders: {symbol: [name, ...]}"""
+    if old.get('form') == 2 and old.get('day', '') >= (NOW.date() - dt.timedelta(days=6)).isoformat():
         return old
     sites = {}
     for t, x in info.items():
-        w = re.sub(r'^https?://(www\.)?|/.*$', '', (x.get('info') or {}).get('website') or '').lower()
+        w = site((x.get('info') or {}).get('website'))
         if w and (x.get('info') or {}).get('quoteType') == 'EQUITY':
             sites.setdefault(w, []).append(t)
-    out, names = {}, sorted(sites)
+    owners, founders, failed, names = {}, {}, 0, sorted(sites)
+    label = 'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,it,fr,de,es,mul". }'
     for k in range(0, len(names), 25):
-        if left(COMPANIES_UNTIL + 60) < 0:
+        if left(COMPANIES_UNTIL + 90) < 0:
+            failed += 1
             break
         urls = ' '.join(f'<{a}{b}{w}{c}>' for w in names[k:k + 25] for a in ('https://', 'http://') for b in ('www.', '') for c in ('', '/'))
-        q = f"""SELECT ?w ?c ?owner ?ownerLabel ?share ?at WHERE {{ VALUES ?w {{ {urls} }} ?c wdt:P856 ?w . ?c p:P127 ?s . ?s ps:P127 ?owner ; pq:P1107 ?share .
-          FILTER NOT EXISTS {{ ?s pq:P582 ?end }} FILTER NOT EXISTS {{ ?s wikibase:rank wikibase:DeprecatedRank }} OPTIONAL {{ ?s pq:P585 ?at }}
-          SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en,it,fr,de,es,mul". }} }}"""
         try:
-            req = urllib.request.Request('https://query.wikidata.org/sparql?format=json&query=' + urllib.parse.quote(q), headers={'User-Agent': 'portfolio-lab/1.0 (https://github.com/5ds6r2jhzg-max/portfolio-lab)', 'Accept': 'application/sparql-results+json'})
-            with urllib.request.urlopen(req, timeout=50) as r:
-                rows = json.loads(r.read())['results']['bindings']
+            rows = wikidata(f"""SELECT ?w ?c ?cLabel ?owner ?ownerLabel ?share ?at WHERE {{ VALUES ?w {{ {urls} }} ?c wdt:P856 ?w . ?c p:P127 ?s . ?s ps:P127 ?owner ; pq:P1107 ?share .
+              FILTER NOT EXISTS {{ ?s pq:P582 ?end }} FILTER NOT EXISTS {{ ?s wikibase:rank wikibase:DeprecatedRank }} OPTIONAL {{ ?s pq:P585 ?at }} {label} }}""")
+            for x in rows:
+                v, n, day = num(x['share']['value']), x['ownerLabel']['value'], x.get('at', {}).get('value', '')[:10]
+                # generic entries, the company itself, crumbs and anything older than five years are left out
+                if not v or not .005 <= v < 1 or NOBODY.match(n) or n == x['cLabel']['value'] or (day and day < f'{NOW.year - 5}-01-01'):
+                    continue
+                for t in sites.get(site(x['w']['value']), []):
+                    # in the United States the official filings are better, and Wikidata often gives votes instead of shares
+                    if (info[t].get('info') or {}).get('country') != 'United States':
+                        owners.setdefault(t, {}).setdefault(x['c']['value'], {}).setdefault(n, []).append((day, v))
+            for x in wikidata(f"""SELECT DISTINCT ?w ?f ?fLabel WHERE {{ VALUES ?w {{ {urls} }} ?c wdt:P856 ?w ; wdt:P112 ?f . ?f wdt:P31 wd:Q5 . {label} }}"""):
+                n = x['fLabel']['value']
+                for t in sites.get(site(x['w']['value']), []):
+                    if not NOBODY.match(n) and n not in founders.setdefault(t, []):
+                        founders[t].append(n)
         except Exception as e:
+            failed += 1
             print('wikidata', k, type(e).__name__, str(e)[:100])
             time.sleep(5)
-            continue
-        for x in rows:
-            w = re.sub(r'^https?://(www\.)?|/.*$', '', x['w']['value']).lower()
-            for t in sites.get(w, []):
-                v = num(x['share']['value'])
-                if v and 0 < v <= 1 and not re.fullmatch(r'Q\d+', x['ownerLabel']['value']):
-                    out.setdefault(t, {}).setdefault(x['c']['value'], {}).setdefault(x['ownerLabel']['value'], []).append((x.get('at', {}).get('value', '')[:10], v))
         time.sleep(1.5)
     best = {}
-    for t, companies in out.items():
+    for t, companies in owners.items():
         most = max(companies.values(), key=len)                  # one website can belong to several entries
         rows = sorted(([n, round(max(l)[1], 4), max(l)[0]] for n, l in most.items()), key=lambda r: -r[1])
         if sum(r[1] for r in rows) <= 1.001:
             best[t] = rows[:10]
-    print(f'big owners after {time.monotonic() - START:.0f} seconds: {len(best)} companies of {len(names)} websites')
-    return {'day': NOW.date().isoformat(), 'v': best or old.get('v') or {}}
+    founders = {t: l[:6] for t, l in founders.items() if l}
+    print(f'big owners after {time.monotonic() - START:.0f} seconds: {len(best)} companies, founders of {len(founders)}, {len(names)} websites, {failed} questions failed')
+    if failed and old.get('form') == 2:
+        best, founders = {**(old.get('v') or {}), **best}, {**(old.get('founders') or {}), **founders}
+    return {'form': 2, 'day': NOW.date().isoformat() if not failed else '', 'at': NOW.date().isoformat(), 'v': best, 'founders': founders}
 
 
 def dollars(info):
