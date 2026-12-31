@@ -156,9 +156,9 @@ def as_csv(months):
     return 'observation_date,VALUE\n' + '\n'.join(f'{m}-01,{v}' for m, v in sorted(months.items()))
 
 
-def eurostat(geo, coicop):
+def eurostat(geo):
     """Euro-area consumer prices by month, from the newest base year that Eurostat offers."""
-    j = json.loads(within(60, get, f'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?format=JSON&lang=EN&geo={geo}&coicop={coicop}&sinceTimePeriod=2010-01', 40))
+    j = json.loads(within(60, get, f'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?format=JSON&lang=EN&geo={geo}&coicop18=TOTAL&sinceTimePeriod=2010-01', 40))
     cats, best = {d: j['dimension'][d]['category']['index'] for d in j['id']}, {}
     for unit in sorted((u for u in cats['unit'] if u.startswith('I')), reverse=True):
         got = {}
@@ -173,8 +173,8 @@ def eurostat(geo, coicop):
     return best
 
 
-def ecb():
-    rows = csv.DictReader(io.StringIO(within(60, get, 'https://data-api.ecb.europa.eu/service/data/ICP/M.U2.N.000000.4.INX?format=csvdata&startPeriod=2010-01', 40).decode()))
+def ecb(key):
+    rows = csv.DictReader(io.StringIO(within(60, get, f'https://data-api.ecb.europa.eu/service/data/{key}?format=csvdata&startPeriod=2010-01', 40).decode()))
     return {r['TIME_PERIOD'][:7]: float(r['OBS_VALUE']) for r in rows if r['OBS_VALUE']}
 
 
@@ -189,7 +189,7 @@ def bls():
 
 def consumer_prices(web):
     """Newest euro-area and American series. Kept in the shape of FRED's files, which the app reads."""
-    for key, sources in (('CP0000EZ19M086NEST', [lambda: eurostat('EA', 'TOTAL'), lambda: eurostat('EA20', 'TOTAL'), lambda: eurostat('EA', 'CP00'), ecb]), ('CPIAUCSL', [lambda: within(40, bls)])):
+    for key, sources in (('CP0000EZ19M086NEST', [lambda: eurostat('EA'), lambda: ecb('HICP/M.U2.N.000000.4D0.INX'), lambda: ecb('ICP/M.U2.N.000000.4.INX')]), ('CPIAUCSL', [lambda: within(40, bls)])):
         have = web.get(f'fred.stlouisfed.org?{key}', '')
         best = {r[0][:7]: float(r[1]) for r in csv.reader(io.StringIO(have)) if len(r) == 2 and num(r[1])}
         for n, source in enumerate(sources):
