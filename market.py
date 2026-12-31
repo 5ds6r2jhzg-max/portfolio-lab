@@ -73,7 +73,7 @@ FRED_SERIES = ['CP0000EZ19M086NEST', 'CPIAUCSL', 'INDIRLTLT01STM'] + [f'IRLTLT01
 OECD = 'https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_FINMARK,/.M.IRLT+IRSTCI.PA.....?startPeriod=2006-01&format=csv'
 INFO = ('quoteType longName shortName currency currentPrice regularMarketPrice previousClose dividendRate trailingAnnualDividendRate longBusinessSummary sector industry country website '
         'fiftyTwoWeekLow fiftyTwoWeekHigh totalAssets category fundFamily netExpenseRatio fullTimeEmployees marketCap trailingPE forwardPE priceToBook profitMargins revenueGrowth '
-        'returnOnEquity beta financialCurrency sharesOutstanding floatShares heldPercentInsiders heldPercentInstitutions totalRevenue netIncomeToCommon grossMargins operatingMargins ebitda totalDebt totalCash '
+        'returnOnEquity beta financialCurrency sharesOutstanding impliedSharesOutstanding floatShares heldPercentInsiders heldPercentInstitutions totalRevenue netIncomeToCommon grossMargins operatingMargins ebitda totalDebt totalCash '
         'freeCashflow operatingCashflow trailingEps forwardEps enterpriseValue enterpriseToEbitda debtToEquity priceToSalesTrailing12Months payoutRatio fiftyTwoWeekChange 52WeekChange targetMeanPrice targetLowPrice targetHighPrice numberOfAnalystOpinions recommendationKey').split()
 
 
@@ -290,6 +290,23 @@ def background(ticker, short_one=False):
             share = next((c for c in h.columns if c.lower().replace(' ', '') in ('pctheld', '%out')), None)
             return [[str(x.get('Holder')), num(x.get(share)) if share else None, num(x.get('Shares')), str(x.get('Date Reported'))[:10]] for _, x in h.head(10).iterrows()]
         part('holders', holders)
+
+        def funds():
+            h = t.mutualfund_holders
+            if h is None or not len(h):
+                return None
+            share = next((c for c in h.columns if c.lower().replace(' ', '') in ('pctheld', '%out')), None)
+            return [[str(x.get('Holder')), num(x.get(share)) if share else None, num(x.get('Shares')), str(x.get('Date Reported'))[:10]] for _, x in h.head(10).iterrows()]
+        part('funds', funds)
+
+        def people():
+            h = t.insider_roster_holders
+            if h is None or not len(h):
+                return None
+            rows = [[str(x.get('Name') or '').strip(), str(x.get('Position') or '').strip(), (num(x.get('Shares Owned Directly')) or 0) + (num(x.get('Shares Owned Indirectly')) or 0),
+                     max(str(x.get('Position Direct Date') or '')[:10], str(x.get('Position Indirect Date') or '')[:10]).replace('NaT', '')] for _, x in h.iterrows()]
+            return sorted((r for r in rows if r[0] and r[2] > 0), key=lambda r: -r[2])[:10] or None
+        part('people', people)
     if kind == 'ETF':
         def fund():
             f = t.funds_data
@@ -548,6 +565,48 @@ def large_companies(info, small):
     print(f'large companies after {time.monotonic() - START:.0f} seconds: {done} asked, {sum(1 for t in LARGE if t in info)} of {len(LARGE)} known')
 
 
+def big_owners(info, old):
+    """Large shareholders by name from Wikidata, where a share is given: {symbol: [[name, share, date], ...]}. Found by the company's website, once a week."""
+    if old.get('day', '') >= (NOW.date() - dt.timedelta(days=6)).isoformat() and old.get('v'):
+        return old
+    sites = {}
+    for t, x in info.items():
+        w = re.sub(r'^https?://(www\.)?|/.*$', '', (x.get('info') or {}).get('website') or '').lower()
+        if w and (x.get('info') or {}).get('quoteType') == 'EQUITY':
+            sites.setdefault(w, []).append(t)
+    out, names = {}, sorted(sites)
+    for k in range(0, len(names), 25):
+        if left(COMPANIES_UNTIL + 60) < 0:
+            break
+        urls = ' '.join(f'<{a}{b}{w}{c}>' for w in names[k:k + 25] for a in ('https://', 'http://') for b in ('www.', '') for c in ('', '/'))
+        q = f"""SELECT ?w ?c ?owner ?ownerLabel ?share ?at WHERE {{ VALUES ?w {{ {urls} }} ?c wdt:P856 ?w . ?c p:P127 ?s . ?s ps:P127 ?owner ; pq:P1107 ?share .
+          FILTER NOT EXISTS {{ ?s pq:P582 ?end }} FILTER NOT EXISTS {{ ?s wikibase:rank wikibase:DeprecatedRank }} OPTIONAL {{ ?s pq:P585 ?at }}
+          SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en,it,fr,de,es,mul". }} }}"""
+        try:
+            req = urllib.request.Request('https://query.wikidata.org/sparql?format=json&query=' + urllib.parse.quote(q), headers={'User-Agent': 'portfolio-lab/1.0 (https://github.com/5ds6r2jhzg-max/portfolio-lab)', 'Accept': 'application/sparql-results+json'})
+            with urllib.request.urlopen(req, timeout=50) as r:
+                rows = json.loads(r.read())['results']['bindings']
+        except Exception as e:
+            print('wikidata', k, type(e).__name__, str(e)[:100])
+            time.sleep(5)
+            continue
+        for x in rows:
+            w = re.sub(r'^https?://(www\.)?|/.*$', '', x['w']['value']).lower()
+            for t in sites.get(w, []):
+                v = num(x['share']['value'])
+                if v and 0 < v <= 1 and not re.fullmatch(r'Q\d+', x['ownerLabel']['value']):
+                    out.setdefault(t, {}).setdefault(x['c']['value'], {}).setdefault(x['ownerLabel']['value'], []).append((x.get('at', {}).get('value', '')[:10], v))
+        time.sleep(1.5)
+    best = {}
+    for t, companies in out.items():
+        most = max(companies.values(), key=len)                  # one website can belong to several entries
+        rows = sorted(([n, round(max(l)[1], 4), max(l)[0]] for n, l in most.items()), key=lambda r: -r[1])
+        if sum(r[1] for r in rows) <= 1.001:
+            best[t] = rows[:10]
+    print(f'big owners after {time.monotonic() - START:.0f} seconds: {len(best)} companies of {len(names)} websites')
+    return {'day': NOW.date().isoformat(), 'v': best or old.get('v') or {}}
+
+
 def dollars(info):
     """How many units of each currency one dollar buys, for comparing company values."""
     out = {'USD': 1.0}
@@ -697,6 +756,7 @@ def main():
     lab['imf'] = {**(lab_old.get('imf') or {}), **economies()}
     lab['small'] = dict(lab_old.get('small') or {})
     large_companies(lab['info'], lab['small'])
+    lab['owners'] = big_owners(lab['info'], lab_old.get('owners') or {})
     lab['usd'] = {**(lab_old.get('usd') or {}), **dollars(lab['info'])}
     out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed], 'lab': lab}
     try:
