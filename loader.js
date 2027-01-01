@@ -42,29 +42,6 @@ const oldStores = () => { try {
 } catch { return null; } };
 const report = r => r.map(p => `${p.name}: ${p.entered} trades entered.${p.left.length ? ' Left out or to check: ' + p.left.join('; ') + '.' : ''}`).join('\n') || 'Nothing was found to enter.';
 
-// ---- the backup file: what was entered lives only on this device, so the page says when a file is due
-const memo = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
-async function saveFile() {
-  const mark = await ask('mark'), f = new File([await ask('copy')], `Portfolio Lab ${new Date().toLocaleDateString('sv')}.db`, {type: 'application/octet-stream'});
-  let done = false;
-  try { if (navigator.canShare?.({files: [f]})) { await navigator.share({files: [f]}); done = true; } } catch (e) { if (e.name === 'AbortError') return false; }
-  if (!done) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); }
-  memo('pl-backup', {mark, at: Date.now()}); remind();
-  return true;
-}
-const DAY = 864e5;
-async function remind() {
-  const place = document.querySelector('#tells'); if (!place) return;
-  const mark = document.body.classList.contains('guest') ? '' : await ask('mark').catch(() => ''), last = memo('pl-backup'), old = document.getElementById('bk');
-  const due = mark && last?.mark !== mark && (!last || Date.now() - last.at > 3 * DAY) && Date.now() > (memo('pl-backup-later') || 0);
-  if (!due) return old?.remove();
-  if (old) return;
-  const d = document.createElement('div'); d.id = 'bk'; d.className = 'owner'; d.setAttribute('role', 'status');
-  d.innerHTML = `<p><b>${last ? 'New entries since the last backup file' : 'No backup file yet'}</b> ${last ? `of ${new Date(last.at).toLocaleDateString('en-GB', {day: 'numeric', month: 'long'})}.` : ''} The portfolio is stored only on this device and is lost if the app is removed.</p><span><button class="btn primary" id="bk-save">Save a backup file</button> <button class="btn ghost" id="bk-later">Later</button></span>`;
-  place.prepend(d);
-  d.querySelector('#bk-save').onclick = () => saveFile().catch(console.error);
-  d.querySelector('#bk-later').onclick = () => { memo('pl-backup-later', Date.now() + 3 * DAY); d.remove(); };
-}
 async function backupPanel(note) {
   const d = document.createElement('dialog'); d.id = 'copy'; d.className = 'lab-copy';
   const days = await ask('days');
@@ -77,17 +54,21 @@ async function backupPanel(note) {
   const say = t => d.querySelector('#c-msg').textContent = t, q = s => d.querySelector(s);
   const twice = (b, t) => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = t; return false; };
   q('#c-close').onclick = () => { d.close(); d.remove(); };
-  const last = memo('pl-backup');
-  if (last) q('#c-save').parentElement.insertAdjacentHTML('beforeend', ` <small>Last file: ${new Date(last.at).toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'})}</small>`);
-  q('#c-save').onclick = async () => { if (await saveFile()) say('Saved. Keep the file outside this device too, for example in iCloud Drive.'); };
+  q('#c-save').onclick = async () => {
+    const f = new File([await ask('copy')], `Portfolio Lab ${new Date().toLocaleDateString('sv')}.db`, {type: 'application/octet-stream'});
+    try { if (navigator.canShare?.({files: [f]})) return await navigator.share({files: [f]}); } catch (e) { if (e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+  };
+  let confirmRestore = false;
   q('#c-file').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; say('Reading…');
     try {
       const b = new Uint8Array(await f.arrayBuffer());
       if (b[0] === 123) { say(report(await ask('takeOver', {text: new TextDecoder().decode(b)})) + '\nThe page reloads in a few seconds.'); return setTimeout(() => location.reload(), 6000); }
-      if (!window.confirmed) { window.confirmed = 1; say('This replaces everything in the app. Choose the file again to confirm.'); e.target.value = ''; return; }
+      if (!confirmRestore) { confirmRestore = true; say('This replaces everything in the app. Choose the file again to confirm.'); e.target.value = ''; return; }
+      confirmRestore = false;
       await ask('restore', {bytes: b}); location.reload();
-    } catch (x) { say(x.message); }
+    } catch (x) { confirmRestore = false; say(x.message); }
   };
   if (q('#c-back')) q('#c-back').onclick = async e => { if (twice(e.target, 'Confirm: replace what is there now')) { await ask('restore', {day: q('#c-day').value}); location.reload(); } };
 }
@@ -97,10 +78,6 @@ async function live() {
   if (looking || document.hidden) return; looking = true;
   try {
     const [changed, at] = await ask('live', {liveUrl}), el = document.getElementById('live-status');
-    if (at) {
-      window.plTime = asof => { const d = new Date(at * 1000); return d.toLocaleDateString('sv') === asof ? ` at ${d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}` : ''; };
-      if (changed === 0) { const t = document.getElementById('price-time'); if (t) t.textContent = plTime(t.dataset.day); }
-    }
     if (el && at) { const d = new Date(at * 1000), same = d.toDateString() === new Date().toDateString();
       el.textContent = `Latest price: ${same ? '' : d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}) + ', '}${d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}`; }
     if (changed) dispatchEvent(new Event('pl-live'));
@@ -127,6 +104,6 @@ async function live() {
     else if (old) note = 'The portfolio of the earlier app is waiting. It is taken over once GitHub has made the price file: see the action Market data.';
     else if (s.empty) note = 'No portfolio yet. Open a backup file here, or close this and use + next to Portfolios.';
     document.open(); document.write(s.html); document.close();
-    const ready = () => { const b = document.getElementById('btn-copy'); if (!b) return setTimeout(ready, 100); b.onclick = () => backupPanel(); if (note) backupPanel(note); ready1.then(live); setInterval(live, 60000); ready1.then(remind); setInterval(remind, 60000); addEventListener('hashchange', () => setTimeout(remind, 1500)); document.addEventListener('visibilitychange', live); }; ready();
+    const ready = () => { const b = document.getElementById('btn-copy'); if (!b) return setTimeout(ready, 100); b.onclick = () => backupPanel(); if (note) backupPanel(note); ready1.then(live); setInterval(live, 60000); document.addEventListener('visibilitychange', live); }; ready();
   } catch (e) { console.error(e); fail(e.message || String(e)); }
 })();

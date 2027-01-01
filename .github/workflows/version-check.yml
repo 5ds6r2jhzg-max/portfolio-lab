@@ -1,0 +1,22 @@
+name: Check app version
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: index.html and sw.js versions must match
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          html = pathlib.Path('index.html').read_text()
+          sw = pathlib.Path('sw.js').read_text()
+          page = re.search(r'data-ver="([^"]+)"', html).group(1)
+          cache = re.search(r"portfolio-lab-([^']+)'", sw).group(1)
+          files = re.search(r"pl-files-([^']+)'", sw).group(1)
+          assert page == cache == files, f'Version mismatch: index={page}, cache={cache}, files={files}'
+          print(f'Versions match: {page}')
+          PY
