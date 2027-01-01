@@ -158,6 +158,18 @@ const todo = {
   },
   async takeOver({text}) { const r = JSON.parse(bridge.take_over(text)); await keep(); return r; },
   async mark() { return bridge.mine(); },
+  async count() { return bridge.entries(); },
+  async asof() { return bridge.asof() || null; },
+  // what a backup holds, and what the app holds now
+  async look({bytes, day}) {
+    const now = JSON.parse(bridge.look('/lab/data/portfolio.db'));
+    if (!bytes && !day) return [[], now];
+    const b = day ? await kv('readonly', k => k.get(day)) : bytes;
+    if (!b || new TextDecoder().decode(b.subarray(0, 15)) !== 'SQLite format 3') throw new Error('This is not a backup file of Portfolio Lab. Nothing was changed.');
+    py.FS.writeFile('/tmp/check.db', b);
+    if (!bridge.check_db('/tmp/check.db')) throw new Error('This is not a backup file of Portfolio Lab. Nothing was changed.');
+    return [JSON.parse(bridge.look('/tmp/check.db')), now];
+  },
   async copy() { return py.FS.readFile('/lab/data/portfolio.db'); },
   async days() { return (await kv('readonly', k => k.getAllKeys())).filter(x => String(x).startsWith('day-')).sort().reverse(); },
   async restore({bytes, day}) {
