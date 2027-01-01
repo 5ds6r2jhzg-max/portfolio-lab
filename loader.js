@@ -8,7 +8,7 @@ const Lang = (() => {
   const DATE = new RegExp(`^(\\d{1,2} )?${MONTHS}( \\d{4})?$`), DATES = new RegExp(`\\b(\\d{1,2}) ${MONTHS}\\b`, 'g'), BOND = new RegExp(`^(.+?)( [\\d.,]+%)? ${MONTHS} (\\d{4})$`);
   const month = m => { const l = LONG[MON.indexOf(m.slice(0, 3).toLowerCase())]; return m.length > 3 ? l : l.slice(0, 3); };
   const SMALL = new Set(['on', 'in', 'and', 'or', 'of', 'by', 'with', 'at', 'from', 'to', 'for', 'the', 'back', 'about', 'hold', 'buy', 'sell', 'inside']);
-  const APART = '.stories, .paper, .msg, ul.news, .src, [data-as-is], script, style, textarea, [contenteditable]';      // headlines, and what Claude or the Atlas wrote
+  const APART = '.stories, .paper, .msg, ul.news, .ev-day li, .fresh li span, .src, [data-as-is], script, style, textarea, [contenteditable]';      // headlines, and what Claude or the Atlas wrote
   let now = 'en', words = new Map(), only = new Map(), rules = [], kept = new Set(), known = new Map(), full = false;
   try { now = localStorage.getItem(KEY) === 'it' ? 'it' : 'en'; } catch {}
 
