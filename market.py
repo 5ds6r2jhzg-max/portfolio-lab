@@ -1,5 +1,5 @@
 """Run by GitHub on a schedule: collects closing prices, company and fund background, inflation, rates and headlines in market.json."""
-import builtins, csv, datetime as dt, email.utils, functools, io, json, math, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import builtins, csv, datetime as dt, email.utils, functools, io, json, math, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, zoneinfo
 import xml.etree.ElementTree as ET
 
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -158,7 +158,12 @@ def from_chart(ticker):
         d = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?{q}', 15))['chart']['result'][0]
     except urllib.error.HTTPError as e:
         raise (Busy('Yahoo: too many requests') if e.code == 429 else e)
-    m, day = d['meta'], lambda t: dt.datetime.fromtimestamp(t + d['meta'].get('gmtoffset', 0), dt.timezone.utc).date().isoformat()
+    m = d['meta']
+    try:                                                   # the time at the exchange on that very day: futures and currencies are stamped at midnight, and gmtoffset is only that of today
+        zone = zoneinfo.ZoneInfo(m['exchangeTimezoneName'])
+    except Exception:  # noqa: BLE001
+        zone = dt.timezone(dt.timedelta(seconds=m.get('gmtoffset') or 0))
+    day = lambda t: dt.datetime.fromtimestamp(t, zone).date().isoformat()  # noqa: E731
     close = d['indicators']['quote'][0]['close']
     adj = (d['indicators'].get('adjclose') or [{}])[0].get('adjclose') or close
     ev = d.get('events') or {}
