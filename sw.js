@@ -1,4 +1,4 @@
-const C = 'portfolio-lab-ee84aa8b98', FILES = 'pl-files-ee84aa8b98', PY = 'pl-python-314.0.8', OWN = ['./', 'index.html', 'loader.js', 'worker.js', 'app.bin', 'simple.html', 'manifest.json', 'icon.png'];
+const C = 'portfolio-lab-f3cdfcbd95', FILES = 'pl-files-f3cdfcbd95', PY = 'pl-python-314.0.8', OWN = ['./', 'index.html', 'loader.js', 'worker.js', 'app.bin', 'simple.html', 'manifest.json', 'icon.png'];
 const base = new URL('./', location.href).href;
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(OWN.map(u => new Request(u, {cache: 'reload'})))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => /^(portfolio-lab-|pl-files-|pl-python-)/.test(x) && ![C, FILES, PY].includes(x)).map(x => caches.delete(x)))).then(() => clients.claim())));
