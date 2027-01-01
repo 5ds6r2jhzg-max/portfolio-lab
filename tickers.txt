@@ -20,3 +20,8 @@ BZ=F | Brent oil, USD | market
 GC=F | Gold, USD | market
 ^VIX | VIX, expected US volatility | market
 ^TNX | US 10-year yield, % | market
+XGLE.DE | Xtrackers II Eurozone Government Bond UCITS ETF | asked
+EEM | iShares MSCI Emerging Markets ETF | asked
+ITA | iShares U.S. Aerospace & Defense ETF | asked
+QUTM.DE | VanEck Quantum Computing UCITS ETF | asked
+JEDI.DE | VanEck Space Innovators UCITS ETF | asked

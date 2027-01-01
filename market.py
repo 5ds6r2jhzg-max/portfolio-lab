@@ -779,7 +779,7 @@ def main():
         else:
             print(t, len(s['rows']), 'days, last', max(s['rows']))
             time.sleep(.3)
-        series[t] = {**s, 'name': name if group not in ('extra', 'asked') else s.get('full') or t, 'group': group}
+        series[t] = {**s, 'name': name if group != 'extra' and name != t else s.get('full') or t, 'group': group}
     print(f'prices after {time.monotonic() - START:.0f} seconds: {len(series)} loaded, {len(failed)} not')
     if not any(t in series for t in listed):
         sys.exit('No prices were loaded. The last file stays. The lines above say why.')
