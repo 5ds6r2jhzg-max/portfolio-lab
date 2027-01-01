@@ -45,6 +45,13 @@ IT0005648149-MOTX IT0005668238-MOTX ES00000120N0-MOTX NL0000102234-MOTX GR011403
 US912810FM54-ETLX US912810PT97-ETLX US912810UG12-ETLX US900123DA57-ETLX US900123DD96-ETLX US037833BH21-ETLX US037833DD98-ETLX US023135AP19-ETLX XS2937307929-ETLX XS2937308067-ETLX
 XS2739132897-ETLX IT0005521171-MOTX XS2581393134-ETLX XS0161100515-ETLX XS2438616240-ETLX XS0306646042-ETLX'''.split()
 BONDS_UNTIL, COMPANIES_UNTIL = 10 * 60, 25 * 60
+# The 200 largest companies of the S&P 500 by weight, in that order (slickcharts.com, read on 1 January 2027; Alphabet has two kinds of shares). Those in COMPANIES are not repeated.
+# New ones are collected in this order. The ranking moves: read it again about once a year.
+SP500 = '''GOOGL XOM JNJ MA ABBV COST PANW CVX KO PG GE ORCL MRK HD UNH ANET PM RTX CRWD TMO IBM CAT TXN NFLX MS AMGN WFC GS LIN DIS AMAT DELL LRCX VZ GEV MCD GILD AXP ABT PEP WELL APH C TMUS
+KLAC NEE UNP BLK QCOM ADI DHR DE COP T APP SCHW FTNT TJX PFE ISRG LMT MRVL CB ACN STX SPGI PGR VRTX WDC MO MCK ETN BA ADP PLD CRM SBUX LOW UBER PH CME MDT
+BMY SYK NEM BKNG SO HCA REGN VLO ABNB EQIX MPC MRNA MAR GD CVS PSX MRSH ICE COF PWR DUK UPS CMCSA MMM WM SNDK HWM CEG MSI BNY WMB AMT CSX CTAS GLW BX EMR MNST NOW ELV ECL JCI NOC
+TT MCO FCX USB SHW KKR MDLZ RCL PNC ADBE TRV HLT ITW EOG SNPS GM RSG DASH CL KMI NSC CDNS AJG DDOG INTU FDX HON ORLY TGT SPG CI COR TDG AON SLB VRT URI MPWR AEP TRGP APO BSX NXPI
+GWW CAH ALL APD HPE LNG NDAQ DLR HOOD ROST NUE KMB BE CMI'''.split()
 # Large listed companies by country, chosen by hand; the pages order them by market value. The country comes from Yahoo.
 LARGE = '''ORCL MA XOM JNJ NFLX SAP.DE SIE.DE ALV.DE DTE.DE MUV2.DE RHM.DE MBG.DE BMW.DE VOW3.DE ENR.DE DB1.DE BAS.DE IFX.DE DBK.DE
 MC.PA RMS.PA OR.PA SU.PA TTE.PA SAN.PA AI.PA SAF.PA BNP.PA EL.PA CS.PA DG.PA HO.PA ASML.AS PRX.AS AIR.PA INGA.AS ADYEN.AS HEIA.AS STLAM.MI AD.AS WKL.AS PHIA.AS
@@ -632,7 +639,7 @@ def unsqueeze(lab):
 def large_companies(info, small, more=()):
     """Profile, results, owners and five years of weekly prices of the large companies; the longest-waiting come first."""
     done, misses = 0, 0
-    names = list(dict.fromkeys([*LARGE, *more]))
+    names = [t for t in dict.fromkeys([*SP500, *LARGE, *more]) if t not in COMPANIES]
     for t in sorted(names, key=lambda t: (t in small, (info.get(t) or {}).get('at') or '')):
         if left(COMPANIES_UNTIL) < 0 or misses >= 6:
             break
@@ -930,7 +937,7 @@ def main():
     names = linked(lab['info'], lab['sectors'])
     lab['alias'] = {t: r for t, r in names.items() if t != r}
     large_companies(lab['info'], lab['small'], [r for r in names.values() if r not in series])
-    gone = [t for t in lab['small'] if t not in {*LARGE, *names.values()} and (lab['info'].get(t) or {}).get('at', '') < (NOW - dt.timedelta(days=30)).isoformat()]
+    gone = [t for t in lab['small'] if t not in {*SP500, *LARGE, *names.values()} and (lab['info'].get(t) or {}).get('at', '') < (NOW - dt.timedelta(days=30)).isoformat()]
     for t in gone:                                         # no page links to it any more
         lab['small'].pop(t), lab['info'].pop(t, None)
     lab['owners'] = big_owners(lab['info'], lab_old.get('owners') or {})
