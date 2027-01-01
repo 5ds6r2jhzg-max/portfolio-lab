@@ -83,8 +83,9 @@ SECTORS = 'technology financial-services healthcare consumer-cyclical communicat
 FEEDS = [('ECB', 'https://www.ecb.europa.eu/rss/press.html'), ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'),
          ('BBC Business', 'https://feeds.bbci.co.uk/news/business/rss.xml'), ('BBC World', 'https://feeds.bbci.co.uk/news/world/rss.xml')]
 FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id='
-FRED_SERIES = ['CP0000EZ19M086NEST', 'CPIAUCSL', 'INDIRLTLT01STM'] + [f'IRLTLT01{c}M156N' for c in 'US GB JP CH CA AU KR NO MX IL ZA NZ CL DE IT FR ES'.split()] + \
-              'PURANUSDM PCOALAUUSDM PNICKUSDM PZINCUSDM PIORECRUSDM PALUMUSDM'.split()      # monthly prices of commodities, from the IMF
+FRED_SERIES = ['CP0000EZ19M086NEST', 'CPIAUCSL', 'INDIRLTLT01STM'] + [f'IRLTLT01{c}M156N' for c in 'US GB JP CH CA AU KR NO MX IL ZA NZ CL DE IT FR ES'.split()]
+MONTHLY = 'PURAN PCOALAU PNICK PZINC PIORECR PALUM'.split()      # monthly prices of commodities in dollars, from the IMF: uranium, coal, nickel, zinc, iron ore, aluminium
+STAND_IN = {'CC=F': 'CJ=F'}                                       # Yahoo has one day of cocoa under its usual sign; the second contract ends at the same price
 OECD = 'https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_FINMARK,/.M.IRLT+IRSTCI.PA.....?startPeriod=2006-01&format=csv'
 INFO = ('quoteType longName shortName currency currentPrice regularMarketPrice previousClose dividendRate trailingAnnualDividendRate longBusinessSummary sector industry country website '
         'fiftyTwoWeekLow fiftyTwoWeekHigh totalAssets category fundFamily netExpenseRatio fullTimeEmployees marketCap trailingPE forwardPE priceToBook profitMargins revenueGrowth '
@@ -187,7 +188,7 @@ def without_slips(rows):
 
 
 def closes(ticker, now=NOW):
-    busy = False
+    busy, ticker = False, STAND_IN.get(ticker, ticker)
     for source in (from_chart, from_library):
         try:
             raw, div, split, md = within(25, source, ticker)
@@ -210,6 +211,7 @@ def closes(ticker, now=NOW):
 
 
 def quote(ticker):
+    ticker = STAND_IN.get(ticker, ticker)
     m = json.loads(within(20, get, f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?range=1d&interval=1d', 15))['chart']['result'][0]['meta']
     when = m['regularMarketTime']
     return {'p': float(m['regularMarketPrice']), 't': when, 'd': dt.datetime.fromtimestamp(when + m.get('gmtoffset', 0), dt.timezone.utc).date().isoformat(), 'c': m.get('currency') or ''}
@@ -287,6 +289,24 @@ def bls():
     with urllib.request.urlopen(req, timeout=30) as r:
         j = json.loads(r.read())
     return {f"{x['year']}-{x['period'][1:]}": num(x['value']) for x in j['Results']['series'][0]['data'] if x['period'] <= 'M12' and num(x['value'])}
+
+
+def commodity_prices(web):
+    """Averages of each month from the International Monetary Fund. Kept in the shape of FRED's files, which the app reads; what cannot be had stays as it was."""
+    for s in MONTHLY:
+        try:
+            text = within(40, get, f'https://api.imf.org/external/sdmx/2.1/data/IMF.RES,PCPS/G001.{s}.USD.M?startPeriod=2017-12', 30).decode()
+            got = {}
+            for tag in re.findall(r'<Obs [^>]*>', text):
+                m, v = re.search(r'TIME_PERIOD="(\d{4})-M(\d\d)"', tag), re.search(r'OBS_VALUE="([\d.]+)"', tag)
+                if m and v:
+                    got[f'{m[1]}-{m[2]}'] = float(v[1])
+            if len(got) < 24:
+                raise ValueError(f'only {len(got)} months')
+            web[f'fred.stlouisfed.org?{s}USDM'] = as_csv(got)
+            print(s, len(got), 'months, latest', max(got), round(got[max(got)], 2))
+        except Exception as e:
+            print(s, 'IMF', type(e).__name__, str(e)[:120])
 
 
 def consumer_prices(web):
@@ -930,6 +950,7 @@ def main():
             print(name, str(e)[:120])
             fred += name.startswith('fred')
     consumer_prices(lab['web'])
+    commodity_prices(lab['web'])
     lab['bonds'], lab['stability'] = bond_prices(lab_old.get('bonds') or {}), stability() or lab_old.get('stability') or {}
     lab['gov'] = governments(lab_old.get('gov') or {})
     lab['imf'] = {**(lab_old.get('imf') or {}), **economies()}
