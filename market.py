@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 NOW = dt.datetime.now(dt.timezone.utc)
 START = time.monotonic()
-PRICES_UNTIL, BACKGROUND_UNTIL, WEB_UNTIL = 7 * 60, 10 * 60, 13 * 60      # seconds since the start; GitHub stops the job after 20 minutes
+PRICES_UNTIL, BACKGROUND_UNTIL, WEB_UNTIL = 7 * 60, 10 * 60, 13 * 60      # seconds since the start; GitHub stops the job after 35 minutes
 print = functools.partial(builtins.print, flush=True)
 
 
@@ -44,26 +44,32 @@ BONDS = '''DE000BU25075-MOTX DE000BU27022-MOTX DE000BU2Z072-MOTX DE000BU2T000-MO
 IT0005648149-MOTX IT0005668238-MOTX ES00000120N0-MOTX NL0000102234-MOTX GR0114033583-MOTX XS3268043554-MOTX XS3269555234-MOTX XS2330503694-MOTX XS2330514899-MOTX US912810FJ26-ETLX
 US912810FM54-ETLX US912810PT97-ETLX US912810UG12-ETLX US900123DA57-ETLX US900123DD96-ETLX US037833BH21-ETLX US037833DD98-ETLX US023135AP19-ETLX XS2937307929-ETLX XS2937308067-ETLX
 XS2739132897-ETLX IT0005521171-MOTX XS2581393134-ETLX XS0161100515-ETLX XS2438616240-ETLX XS0306646042-ETLX'''.split()
-BONDS_UNTIL, COMPANIES_UNTIL = 10 * 60, 17 * 60
+BONDS_UNTIL, COMPANIES_UNTIL = 10 * 60, 25 * 60
 # Large listed companies by country, chosen by hand; the pages order them by market value. The country comes from Yahoo.
 LARGE = '''ORCL MA XOM JNJ NFLX SAP.DE SIE.DE ALV.DE DTE.DE MUV2.DE RHM.DE MBG.DE BMW.DE VOW3.DE ENR.DE DB1.DE BAS.DE IFX.DE DBK.DE
 MC.PA RMS.PA OR.PA SU.PA TTE.PA SAN.PA AI.PA SAF.PA BNP.PA EL.PA CS.PA DG.PA HO.PA ASML.AS PRX.AS AIR.PA INGA.AS ADYEN.AS HEIA.AS STLAM.MI AD.AS WKL.AS PHIA.AS
 ISP.MI UCG.MI ENEL.MI ENI.MI G.MI RACE.MI LDO.MI PST.MI TRN.MI PRY.MI SRG.MI MONC.MI TIT.MI BAMI.MI ITX.MC SAN.MC BBVA.MC IBE.MC CABK.MC FER.MC AENA.MC ELE.MC TEF.MC AMS.MC REP.MC
-AZN.L SHEL.L HSBA.L ULVR.L RR.L BATS.L RIO.L BP.L GSK.L BA.L REL.L NG.L BARC.L LSEG.L DGE.L LLOY.L NESN.SW NOVN.SW RO.SW ROG.SW UBSG.SW ZURN.SW CFR.SW ABBN.SW HOLN.SW SREN.SW LONN.SW
+AZN.L SHEL.L HSBA.L ULVR.L RR.L BATS.L RIO.L BP.L GSK.L BA.L REL.L NG.L BARC.L LSEG.L DGE.L LLOY.L NESN.SW NOVN.SW RO.SW ROP.SW UBSG.SW ZURN.SW CFR.SW ABBN.SW HOLN.SW SREN.SW LONN.SW
 7203.T 8306.T 6758.T 9984.T 6501.T 9983.T 8035.T 6861.T 9432.T 7974.T 8316.T 4063.T 0700.HK 9988.HK 1398.HK 0939.HK 601288.SS 600519.SS 0857.HK 3690.HK 300750.SZ 1211.HK 1810.HK 0941.HK 3988.HK PDD
 005930.KS 000660.KS 373220.KS 207940.KS 005380.KS 000270.KS 035420.KS 068270.KS 105560.KS 2317.TW 2454.TW 2308.TW 2882.TW
 RELIANCE.NS HDFCBANK.NS TCS.NS BHARTIARTL.NS ICICIBANK.NS SBIN.NS INFY.NS HINDUNILVR.NS ITC.NS LT.NS RY.TO SHOP.TO TD.TO ENB.TO BN.TO BMO.TO CNQ.TO CP.TO CNR.TO BNS.TO
 CBA.AX BHP.AX CSL.AX NAB.AX WBC.AX ANZ.AX MQG.AX WES.AX GMG.AX FMG.AX PETR4.SA VALE3.SA ITUB4.SA BBDC4.SA ABEV3.SA BBAS3.SA WEGE3.SA BPAC11.SA WALMEX.MX GMEXICOB.MX AMXB.MX FEMSAUBD.MX GFNORTEO.MX CEMEXCPO.MX
 NPN.JO FSR.JO GFI.JO SBK.JO ANG.JO CPI.JO NOVO-B.CO DSV.CO MAERSK-B.CO DANSKE.CO INVE-B.ST ATCO-A.ST VOLV-B.ST SEB-A.ST ERIC-B.ST EQNR.OL DNB.OL KOG.OL TEL.OL NDA-FI.HE NOKIA.HE KNEBV.HE SAMPO.HE
-ABI.BR KBC.BR UCB.BR ARGX.BR EBS.VI VER.VI OMV.VI EDP.LS GALP.LS JMT.LS CRH ACN RYAAY ETE.AT EUROB.AT OPAP.AT PKO.WA PKN.WA PZU.WA 2222.SR 1120.SR 1299.HK 0388.HK D05.SI O39.SI U11.SI
-TEVA CHKP LUMI.TA BBCA.JK BBRI.JK THYAO.IS KCHOL.IS ASELS.IS'''.split()
+ABI.BR KBC.BR UCB.BR ARGX.BR EBS.VI VER.VI OMV.VI EDP.LS GALP.LS JMT.LS CRH ACN RYAAY ETE.AT EUROB.AT ALWN.AT PKO.WA PKN.WA PZU.WA 2222.SR 1120.SR 1299.HK 0388.HK D05.SI O39.SI U11.SI
+TEVA CHKP LUMI.TA BBCA.JK BBRI.JK YPF GGAL THYAO.IS KCHOL.IS ASELS.IS'''.split()
 # Governments in the exchange's lists: country -> how the names of its bonds begin
 STATES = {'Germany': r'(Bund|Bobl|Schatz)', 'France': r'(Oat|Btan|France)', 'Italy': r'(Btp|Bot|Cct|Ctz|Republic Of Italy|Italy)', 'Spain': r'(Obligaciones|Bonos|Spain|Espa)', 'Netherlands': r'Netherlands', 'Belgium': r'Belgium',
           'Austria': r'Austria', 'Portugal': r'(Portugal|Obrigacoes)', 'Greece': r'(Ggb|Greece|Hellenic)', 'Ireland': r'(Ireland|Irish)', 'Finland': r'Finland', 'Slovakia': r'Slovak', 'Slovenia': r'Slovenia', 'Croatia': r'Croatia',
           'Lithuania': r'Lithuania', 'Latvia': r'Latvia', 'Estonia': r'Estonia', 'Cyprus': r'Cyprus', 'Bulgaria': r'Bulgaria', 'Romania': r'Romania', 'Hungary': r'Hungary', 'Poland': r'Poland', 'Czechia': r'Czech', 'United States': r'Usa\b',
           'United Kingdom': r'(Uk|Gilt|United Kingdom|Treasury|Great Britain)\b', 'Turkey': r'Turkey', 'Mexico': r'(Mexico|Messico)', 'Brazil': r'(Brazil|Brasile)', 'South Africa': r'(South Africa|Sudafrica)', 'Indonesia': r'Indonesia',
           'Colombia': r'Colombia', 'Chile': r'Chile', 'Israel': r'Israel', 'Sweden': r'Sweden', 'Norway': r'Norway', 'Denmark': r'Denmark', 'Switzerland': r'(Swiss|Switzerland)', 'Canada': r'Canada', 'Australia': r'Australia'}
-COUNTRIES = '^GSPC 000300.SS ^TWII ^KS11 ^N225 ^HSI ^NSEI ^GDAXI ^FCHI FTSEMIB.MI ^AEX ^IBEX ^FTSE ^SSMI ^GSPTSE ^AXJO ^STOXX'.split()
+COUNTRIES = '''^GSPC 000300.SS ^TWII ^KS11 ^N225 ^HSI ^NSEI ^GDAXI ^FCHI FTSEMIB.MI ^AEX ^IBEX ^FTSE ^SSMI ^GSPTSE ^AXJO ^STOXX
+^STI ^BFX ^ATX ^ISEQ PSI20.LS ^OMXH25 ^OMX OSEBX.OL ^OMXC25 WIG20.WA ^BVSP ^MXX ^TA125.TA ^TASI.SR ^J203.JO XU100.IS ^JKSE ^MERV'''.split()
+# Where Yahoo has almost no days under the usual ticker: other tickers to try, each with the name it then gets
+INSTEAD = {'000300.SS': [('399300.SZ', ''), ('510300.SS', 'CSI 300, as a fund (Huatai-PineBridge)'), ('ASHR', 'CSI 300, as a fund in US dollars')], '^OMXH25': [('^OMXHPI', 'OMX Helsinki, all shares')],
+           '^OMXC25': [('^OMXC20', 'OMX Copenhagen 20')], '^STI': [('ES3.SI', 'Straits Times, as a fund')], '^ISEQ': [('EIRL', 'Irish shares, as a fund in US dollars')], 'PSI20.LS': [('^PSI20', '')],
+           'WIG20.WA': [('ETFBW20TR.WA', 'WIG20, as a fund')], 'OSEBX.OL': [('^OSEAX', 'Oslo, all shares'), ('OBX.OL', 'OBX')], '^J203.JO': [('STX40.JO', 'FTSE/JSE Top 40, as a fund'), ('EZA', 'South African shares, as a fund in US dollars')],
+           '^TASI.SR': [('KSA', 'Saudi shares, as a fund in US dollars')], '^TA125.TA': [('TA35.TA', 'TA-35'), ('EIS', 'Israeli shares, as a fund in US dollars')]}
 LAB_INDICES = '^NDX BTC-USD'.split()
 SECTORS = 'technology financial-services healthcare consumer-cyclical communication-services industrials consumer-defensive energy basic-materials real-estate utilities'.split()
 FEEDS = [('ECB', 'https://www.ecb.europa.eu/rss/press.html'), ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'),
@@ -280,6 +286,41 @@ def consumer_prices(web):
             web[f'fred.stlouisfed.org?{key}'] = as_csv(best)
 
 
+def slim_news(n):
+    """Only what the page shows: title, link, day and publisher."""
+    c = n.get('content') or n
+    link = (c.get('canonicalUrl') or {}).get('url') or (c.get('clickThroughUrl') or {}).get('url') or c.get('link')
+    who = c.get('provider')
+    return {'content': {'title': c.get('title'), 'pubDate': c.get('pubDate') or c.get('displayTime'), 'canonicalUrl': {'url': link}, 'provider': {'displayName': who.get('displayName') if isinstance(who, dict) else c.get('publisher')}}}
+
+
+def gaps(i):
+    """Market value and price / earnings worked out where Yahoo leaves them out but gives the parts."""
+    price, same = i.get('currentPrice') or i.get('regularMarketPrice'), i.get('currency') == i.get('financialCurrency')
+    n = i.get('impliedSharesOutstanding') or i.get('sharesOutstanding')
+    if not n and same and i.get('netIncomeToCommon') and (i.get('trailingEps') or 0) > 0:
+        n = i['netIncomeToCommon'] / i['trailingEps']
+    if price and n and not i.get('marketCap') and same:
+        i['marketCap'] = round(price * n)
+    if i.get('marketCap') and same and (i.get('netIncomeToCommon') or 0) > 0 and not i.get('trailingPE'):
+        i['trailingPE'] = round(i['marketCap'] / i['netIncomeToCommon'], 2)
+
+
+def real_ticker(t):
+    """The lists inside funds name some shares in their own way: 00939 is 0939.HK, 005935 is 005935.KS."""
+    if re.fullmatch(r'0\d{4}', t):
+        return f'{int(t):04d}.HK'
+    if re.fullmatch(r'\d{6}(\.KQ)?', t):
+        return t[:6] + '.KS'
+    return t
+
+
+def linked(info, sectors):
+    """Every company that a page of a fund or a sector links to, as {name there: Yahoo ticker}."""
+    rows = [r for x in info.values() for r in (x.get('fund') or {}).get('top') or []] + [r for s in sectors.values() for r in s.get('top') or []]
+    return {t: real_ticker(t) for t, name, _ in rows if t and not re.search(r'cash|agency|treasury', name or '', re.I) and re.fullmatch(r'[A-Z0-9][A-Z0-9.\-]{0,14}', t)}
+
+
 def background(ticker, short_one=False):
     """What company and fund pages show. Every part may fail on its own."""
     import yfinance as yf
@@ -293,12 +334,13 @@ def background(ticker, short_one=False):
         except Exception as e:
             print(ticker, name, str(e)[:120])
     part('info', lambda: {k: v for k, v in (t.info or {}).items() if k in INFO and isinstance(v, (str, int, float)) and v == v})
+    gaps(out.get('info', {}))
     kind = out.get('info', {}).get('quoteType')
     if short_one:
         if out.get('info', {}).get('longBusinessSummary'):
             out['info']['longBusinessSummary'] = re.sub(r'\s+\S*$', '…', out['info']['longBusinessSummary'][:700]) if len(out['info']['longBusinessSummary']) > 700 else out['info']['longBusinessSummary']
     else:
-        part('news', lambda: (t.news or [])[:8])
+        part('news', lambda: [slim_news(n) for n in (t.news or [])[:8]])
     if kind == 'EQUITY':
         part('calendar', lambda: {k: [str(x) for x in v] if isinstance(v, (list, tuple)) else str(v) for k, v in (t.calendar or {}).items() if 'Date' in k})
 
@@ -566,10 +608,11 @@ def unsqueeze(lab):
             x['d'] = [(DAY0 + dt.timedelta(days=d)).isoformat() for d in x['d']]
 
 
-def large_companies(info, small):
+def large_companies(info, small, more=()):
     """Profile, results, owners and five years of weekly prices of the large companies; the longest-waiting come first."""
     done, misses = 0, 0
-    for t in sorted(LARGE, key=lambda t: (info.get(t) or {}).get('at') or ''):
+    names = list(dict.fromkeys([*LARGE, *more]))
+    for t in sorted(names, key=lambda t: (t in small, (info.get(t) or {}).get('at') or '')):
         if left(COMPANIES_UNTIL) < 0 or misses >= 6:
             break
         try:
@@ -578,14 +621,21 @@ def large_companies(info, small):
             if not got.get('info', {}).get('quoteType'):
                 print('  no profile', t)
                 continue
+            if got['info'].get('quoteType') == 'EQUITY' and not got['info'].get('sector'):        # a half answer: once more, then the older one fills the gaps
+                time.sleep(2)
+                again = within(45, background, t, True)
+                got = again if (again.get('info') or {}).get('sector') else got
+                if not got['info'].get('sector'):
+                    got['info'] = {**(info.get(t, {}).get('info') or {}), **got['info']}
             info[t] = {**info.get(t, {}), **got, 'at': NOW.isoformat(timespec='minutes')}
             rows, _, _, md = within(20, from_chart, t)
             week = {}
             for d, c, a in rows:
                 if c and c == c and d >= f'{NOW.year - 5}-{NOW:%m-%d}':
                     week[dt.date.fromisoformat(d).isocalendar()[:2]] = (d, float(f'{c:.5g}'))
-            last = [(d, float(f'{c:.6g}')) for d, c, a in rows if c and c == c][-2:]
-            both = dict([*week.values(), *last])
+            near = (NOW.date() - dt.timedelta(days=100)).isoformat()                  # the last months day by day, before that week by week
+            last = [(d, float(f'{c:.6g}')) for d, c, a in rows if c and c == c]
+            both = dict([*week.values(), *(x for x in last if x[0] >= near), *last[-2:]])
             small[t] = {'ccy': md.get('currency'), 'd': sorted(both), 'c': [both[d] for d in sorted(both)]}
             done += 1
         except Busy:
@@ -594,7 +644,7 @@ def large_companies(info, small):
         except Exception as e:
             misses += 1
             print(' ', t, type(e).__name__, str(e)[:80])
-    print(f'large companies after {time.monotonic() - START:.0f} seconds: {done} asked, {sum(1 for t in LARGE if t in info)} of {len(LARGE)} known')
+    print(f'large companies after {time.monotonic() - START:.0f} seconds: {done} asked, {sum(1 for t in names if t in small)} of {len(names)} known, without: {[t for t in names if t not in small]}')
 
 
 def wikidata(q):
@@ -726,7 +776,7 @@ def pack(series):
     dates, out = sorted({d for s in series.values() for d in s['rows']}), {}
     for t, s in series.items():
         c, a = [s['rows'].get(d, (None, None))[0] for d in dates], [s['rows'].get(d, (None, None))[1] for d in dates]
-        out[t] = {k: s[k] for k in ('name', 'full', 'type', 'group', 'currency', 'div', 'split')} | {'c': c}
+        out[t] = {k: s[k] for k in ('name', 'full', 'type', 'group', 'currency', 'div', 'split')} | ({'instead': s['instead']} if s.get('instead') else {}) | {'c': c}
         if any(x and abs(x / y - 1) > 1e-5 for x, y in zip(a, c)):
             out[t]['a'] = a
     return dates, out
@@ -770,6 +820,16 @@ def main():
                 print(t, isins[t], '->', other)
             except Exception as e:
                 print(t, 'by ISIN', type(e).__name__, str(e)[:100])
+        if s is None and t in INSTEAD and t not in known:
+            for other, called in INSTEAD[t]:
+                try:
+                    x = closes(other)
+                except Exception:
+                    continue
+                if x and len(x['rows']) > 200:
+                    print(t, '->', other)
+                    s = {**x, 'full': called or x.get('full'), 'instead': called}
+                    break
         if s is None:
             failed.append(t)
             if t not in known:
@@ -777,6 +837,17 @@ def main():
             k = old['series'][t]
             s = {**k, 'rows': {d: (c, a) for d, c, a in zip(old['dates'], k['c'], k.get('a') or k['c']) if c}, 'long': lab_old.get('long', {}).get(t) or {'d': [], 'c': []}}
         else:
+            if len(s['rows']) < 200:
+                for other, called in INSTEAD.get(t, []):
+                    try:
+                        x = closes(other)
+                    except Exception as e:
+                        print(t, '->', other, type(e).__name__)
+                        continue
+                    if x and len(x['rows']) > max(200, len(s['rows'])):
+                        print(t, '->', other)
+                        s = {**x, 'full': called or s.get('full'), 'instead': called}
+                        break
             print(t, len(s['rows']), 'days, last', max(s['rows']))
             time.sleep(.3)
         series[t] = {**s, 'name': name if group != 'extra' and name != t else s.get('full') or t, 'group': group}
@@ -822,7 +893,12 @@ def main():
     lab['gov'] = governments(lab_old.get('gov') or {})
     lab['imf'] = {**(lab_old.get('imf') or {}), **economies()}
     lab['small'] = dict(lab_old.get('small') or {})
-    large_companies(lab['info'], lab['small'])
+    names = linked(lab['info'], lab['sectors'])
+    lab['alias'] = {t: r for t, r in names.items() if t != r}
+    large_companies(lab['info'], lab['small'], [r for r in names.values() if r not in series])
+    gone = [t for t in lab['small'] if t not in {*LARGE, *names.values()} and (lab['info'].get(t) or {}).get('at', '') < (NOW - dt.timedelta(days=30)).isoformat()]
+    for t in gone:                                         # no page links to it any more
+        lab['small'].pop(t), lab['info'].pop(t, None)
     lab['owners'] = big_owners(lab['info'], lab_old.get('owners') or {})
     lab['usd'] = {**(lab_old.get('usd') or {}), **dollars(lab['info'])}
     out = {'updated': NOW.isoformat(timespec='minutes'), 'source': 'Yahoo Finance, daily closes', 'dates': dates, 'series': packed, 'failed': [t for t in failed if t in listed] + [b for b in more_bonds if b.split('-')[0] not in lab['bonds'] and not (lab['gov'].get('b') or {}).get(b.split('-')[0], {}).get('d')], 'lab': lab}

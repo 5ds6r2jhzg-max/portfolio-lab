@@ -25,3 +25,4 @@ EEM | iShares MSCI Emerging Markets ETF | asked
 ITA | iShares U.S. Aerospace & Defense ETF | asked
 QUTM.DE | VanEck Quantum Computing UCITS ETF | asked
 JEDI.DE | VanEck Space Innovators UCITS ETF | asked
+MEUD.PA | Amundi Core Stoxx Europe 600 UCITS ETF Acc | asked
