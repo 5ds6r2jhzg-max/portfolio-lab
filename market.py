@@ -69,6 +69,7 @@ COUNTRIES = '''^GSPC 000300.SS ^TWII ^KS11 ^N225 ^HSI ^NSEI ^GDAXI ^FCHI FTSEMIB
 INSTEAD = {'000300.SS': [('399300.SZ', ''), ('510300.SS', 'CSI 300, as a fund (Huatai-PineBridge)'), ('ASHR', 'CSI 300, as a fund in US dollars')], '^OMXH25': [('^OMXHPI', 'OMX Helsinki, all shares')],
            '^OMXC25': [('^OMXC20', 'OMX Copenhagen 20')], '^STI': [('ES3.SI', 'Straits Times, as a fund')], '^ISEQ': [('EIRL', 'Irish shares, as a fund in US dollars')], 'PSI20.LS': [('^PSI20', '')],
            'WIG20.WA': [('ETFBW20TR.WA', 'WIG20, as a fund')], 'OSEBX.OL': [('^OSEAX', 'Oslo, all shares'), ('OBX.OL', 'OBX')], '^J203.JO': [('STX40.JO', 'FTSE/JSE Top 40, as a fund'), ('EZA', 'South African shares, as a fund in US dollars')],
+           '^MERV': [('M.BA', ''), ('ARGT', 'Argentine shares, as a fund in US dollars')], 'MEUD.PA': [('LYP6.DE', '')],
            '^TASI.SR': [('KSA', 'Saudi shares, as a fund in US dollars')], '^TA125.TA': [('TA35.TA', 'TA-35'), ('EIS', 'Israeli shares, as a fund in US dollars')]}
 LAB_INDICES = '^NDX BTC-USD'.split()
 SECTORS = 'technology financial-services healthcare consumer-cyclical communication-services industrials consumer-defensive energy basic-materials real-estate utilities'.split()
@@ -166,11 +167,23 @@ def from_library(ticker):
     return list(zip(days, h['Close'], h['Adj Close'] if 'Adj Close' in h else h['Close'])), ev('Dividends'), ev('Stock Splits'), t.history_metadata or {}
 
 
+def without_slips(rows):
+    """Leaves out days on which the source is off by a factor of five or more and then comes back, such as cents taken for rand."""
+    rows = [r for r in rows if r[1] and r[1] == r[1]]
+    out = []
+    for i, r in enumerate(rows):
+        if out and not .2 < r[1] / out[-1][1] < 5 and any(.5 < x[1] / out[-1][1] < 2 for x in rows[i + 1:i + 9]):
+            continue
+        out.append(r)
+    return out
+
+
 def closes(ticker, now=NOW):
     busy = False
     for source in (from_chart, from_library):
         try:
             raw, div, split, md = within(25, source, ticker)
+            raw = without_slips(raw)
             rows = {d: (short(c), short(a if a and a == a else c)) for d, c, a in raw if c and c == c and complete(d, ticker, now)}
             if not rows:
                 raise ValueError('no prices')
@@ -294,6 +307,11 @@ def slim_news(n):
     return {'content': {'title': c.get('title'), 'pubDate': c.get('pubDate') or c.get('displayTime'), 'canonicalUrl': {'url': link}, 'provider': {'displayName': who.get('displayName') if isinstance(who, dict) else c.get('publisher')}}}
 
 
+# Yahoo gives no profile of this one: from the company's report for the year to March 2026 and its number of shares
+HAND = {'MQG.AX': {'sector': 'Financial Services', 'industry': 'Capital Markets', 'country': 'Australia', 'website': 'https://www.macquarie.com', 'financialCurrency': 'AUD', 'sharesOutstanding': 381140000, 'netIncomeToCommon': 4847000000, 'totalRevenue': 19477000000,
+                   'longBusinessSummary': 'Macquarie Group is an Australian financial group with four parts: commodities and global markets, asset management, banking and financial services, and Macquarie Capital. About two thirds of its income comes from outside Australia.'}}
+
+
 def gaps(i):
     """Market value and price / earnings worked out where Yahoo leaves them out but gives the parts."""
     price, same = i.get('currentPrice') or i.get('regularMarketPrice'), i.get('currency') == i.get('financialCurrency')
@@ -334,6 +352,8 @@ def background(ticker, short_one=False):
         except Exception as e:
             print(ticker, name, str(e)[:120])
     part('info', lambda: {k: v for k, v in (t.info or {}).items() if k in INFO and isinstance(v, (str, int, float)) and v == v})
+    if out.get('info') and not out['info'].get('sector') and ticker in HAND:
+        out['info'] = {**HAND[ticker], **out['info']}
     gaps(out.get('info', {}))
     kind = out.get('info', {}).get('quoteType')
     if short_one:
@@ -629,6 +649,11 @@ def large_companies(info, small, more=()):
                     got['info'] = {**(info.get(t, {}).get('info') or {}), **got['info']}
             info[t] = {**info.get(t, {}), **got, 'at': NOW.isoformat(timespec='minutes')}
             rows, _, _, md = within(20, from_chart, t)
+            rows = without_slips(rows)
+            if len(rows) < 5:                              # bought or no longer listed: no page is better than an empty one
+                print('  no longer traded', t, rows[-1:])
+                small.pop(t, None), info.pop(t, None)
+                continue
             week = {}
             for d, c, a in rows:
                 if c and c == c and d >= f'{NOW.year - 5}-{NOW:%m-%d}':
@@ -636,6 +661,8 @@ def large_companies(info, small, more=()):
             near = (NOW.date() - dt.timedelta(days=100)).isoformat()                  # the last months day by day, before that week by week
             last = [(d, float(f'{c:.6g}')) for d, c, a in rows if c and c == c]
             both = dict([*week.values(), *(x for x in last if x[0] >= near), *last[-2:]])
+            was, end = small.get(t) or {'d': [], 'c': []}, max(both)
+            both.update({d: c for d, c in zip(was['d'], was['c']) if d > end and .5 < c / both[end] < 2})
             small[t] = {'ccy': md.get('currency'), 'd': sorted(both), 'c': [both[d] for d in sorted(both)]}
             done += 1
         except Busy:
@@ -828,7 +855,7 @@ def main():
                     continue
                 if x and len(x['rows']) > 200:
                     print(t, '->', other)
-                    s = {**x, 'full': called or x.get('full'), 'instead': called}
+                    s = {**x, 'full': called or x.get('full'), 'instead': called, 'type': 'INDEX' if t in COUNTRIES else x['type']}
                     break
         if s is None:
             failed.append(t)
@@ -837,19 +864,25 @@ def main():
             k = old['series'][t]
             s = {**k, 'rows': {d: (c, a) for d, c, a in zip(old['dates'], k['c'], k.get('a') or k['c']) if c}, 'long': lab_old.get('long', {}).get(t) or {'d': [], 'c': []}}
         else:
-            if len(s['rows']) < 200:
+            if len(s['rows']) < (900 if t == 'MEUD.PA' else 200):
                 for other, called in INSTEAD.get(t, []):
                     try:
                         x = closes(other)
                     except Exception as e:
                         print(t, '->', other, type(e).__name__)
                         continue
-                    if x and len(x['rows']) > max(200, len(s['rows'])):
+                    if x and len(x['rows']) > max(200, 1.5 * len(s['rows'])):
                         print(t, '->', other)
-                        s = {**x, 'full': called or s.get('full'), 'instead': called}
+                        s = {**x, 'full': called or s.get('full'), 'instead': called, 'type': 'INDEX' if t in COUNTRIES else x['type']}
                         break
             print(t, len(s['rows']), 'days, last', max(s['rows']))
             time.sleep(.3)
+        k = old.get('series', {}).get(t)
+        if k and s['rows'] and not s.get('instead'):       # for some hours after midnight the source can lack the last day, which an earlier run already had
+            end = max(s['rows'])
+            for d, c, a in zip(old['dates'], k['c'], k.get('a') or k['c']):
+                if c and d > end and .5 < c / s['rows'][end][0] < 2:
+                    s['rows'][d] = (c, a)
         series[t] = {**s, 'name': name if group != 'extra' and name != t else s.get('full') or t, 'group': group}
     print(f'prices after {time.monotonic() - START:.0f} seconds: {len(series)} loaded, {len(failed)} not')
     if not any(t in series for t in listed):
