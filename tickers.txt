@@ -17,6 +17,7 @@ EURUSD=X | Dollars per euro | market
 EURGBP=X | Pounds per euro | market
 EURCHF=X | Swiss francs per euro | market
 BZ=F | Brent oil, USD | market
+CL=F | WTI oil, USD | goods
 GC=F | Gold, USD | market
 TTF=F | European gas, EUR | goods
 NG=F | US gas, USD | goods

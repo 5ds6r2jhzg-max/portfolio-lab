@@ -176,11 +176,11 @@ def from_library(ticker):
 
 
 def without_slips(rows):
-    """Leaves out days on which the source is off by a factor of five or more and then comes back, such as cents taken for rand."""
+    """Leaves out days on which the source is off by a factor of five or more and then comes back, such as cents taken for rand. A price below zero is no such slip: US oil had one."""
     rows = [r for r in rows if r[1] and r[1] == r[1]]
     out = []
     for i, r in enumerate(rows):
-        if out and not .2 < r[1] / out[-1][1] < 5 and any(.5 < x[1] / out[-1][1] < 2 for x in rows[i + 1:i + 9]):
+        if out and r[1] > 0 and not .2 < r[1] / out[-1][1] < 5 and any(.5 < x[1] / out[-1][1] < 2 for x in rows[i + 1:i + 9]):
             continue
         out.append(r)
     return out
