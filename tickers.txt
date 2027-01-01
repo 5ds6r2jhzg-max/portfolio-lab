@@ -1,5 +1,5 @@
 # One line per price series: Yahoo ticker | name | group
-# Groups: holding, index, market. Add a line for each new holding.
+# Groups: holding, index, market, goods (page Commodities, web/static/goods.json). Add a line for each new holding.
 SXR8.DE | S&P 500 (iShares, EUR) | index
 VWCE.DE | FTSE All-World (Vanguard, EUR) | index
 SXRV.DE | Nasdaq 100 (iShares, EUR) | index
@@ -18,6 +18,18 @@ EURGBP=X | Pounds per euro | market
 EURCHF=X | Swiss francs per euro | market
 BZ=F | Brent oil, USD | market
 GC=F | Gold, USD | market
+TTF=F | European gas, EUR | goods
+NG=F | US gas, USD | goods
+SI=F | Silver, USD | goods
+PL=F | Platinum, USD | goods
+PA=F | Palladium, USD | goods
+HG=F | Copper, USD | goods
+ZW=F | Wheat, US cents | goods
+ZC=F | Corn, US cents | goods
+ZS=F | Soybeans, US cents | goods
+KC=F | Coffee, US cents | goods
+CC=F | Cocoa, USD | goods
+SB=F | Sugar, US cents | goods
 ^VIX | VIX, expected US volatility | market
 ^TNX | US 10-year yield, % | market
 XGLE.DE | Xtrackers II Eurozone Government Bond UCITS ETF | asked

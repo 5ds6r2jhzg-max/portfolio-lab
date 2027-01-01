@@ -76,7 +76,8 @@ SECTORS = 'technology financial-services healthcare consumer-cyclical communicat
 FEEDS = [('ECB', 'https://www.ecb.europa.eu/rss/press.html'), ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'),
          ('BBC Business', 'https://feeds.bbci.co.uk/news/business/rss.xml'), ('BBC World', 'https://feeds.bbci.co.uk/news/world/rss.xml')]
 FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id='
-FRED_SERIES = ['CP0000EZ19M086NEST', 'CPIAUCSL', 'INDIRLTLT01STM'] + [f'IRLTLT01{c}M156N' for c in 'US GB JP CH CA AU KR NO MX IL ZA NZ CL DE IT FR ES'.split()]
+FRED_SERIES = ['CP0000EZ19M086NEST', 'CPIAUCSL', 'INDIRLTLT01STM'] + [f'IRLTLT01{c}M156N' for c in 'US GB JP CH CA AU KR NO MX IL ZA NZ CL DE IT FR ES'.split()] + \
+              'PURANUSDM PCOALAUUSDM PNICKUSDM PZINCUSDM PIORECRUSDM PALUMUSDM'.split()      # monthly prices of commodities, from the IMF
 OECD = 'https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_FINMARK,/.M.IRLT+IRSTCI.PA.....?startPeriod=2006-01&format=csv'
 INFO = ('quoteType longName shortName currency currentPrice regularMarketPrice previousClose dividendRate trailingAnnualDividendRate longBusinessSummary sector industry country website '
         'fiftyTwoWeekLow fiftyTwoWeekHigh totalAssets category fundFamily netExpenseRatio fullTimeEmployees marketCap trailingPE forwardPE priceToBook profitMargins revenueGrowth '
