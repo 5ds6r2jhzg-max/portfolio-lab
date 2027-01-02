@@ -227,7 +227,7 @@ OTHER_EXCHANGES = ('SG', 'MU', 'F')      # Stuttgart, Munich, Frankfurt floor: t
 
 def live():
     """The latest price of each line in tickers.txt, for the dashboard during the day. Where Xetra is closed, the newest
-    price of the same security on another German exchange counts, if it is close to the one on Xetra."""
+    price of the same security on another German exchange is written down too, if it is close to the one on Xetra."""
     out, busy = {}, 0
 
     def ask(t):
@@ -253,7 +253,7 @@ def live():
                 break
             x = ask(f'{t[:-3]}.{place}')
             if x and x['c'] == main['c'] and x['t'] > out[t]['t'] and .9 < x['p'] / main['p'] < 1.1:
-                out[t] = {**x, 'at': place}
+                out[t] = {**x, 'at': place, 'x': [main['p'], main['t'], main['d']]}       # the app decides which of the two fits the rest of the portfolio
         print(t, main['p'], main['d'], '->', out[t]['p'], out[t]['d'], out[t].get('at', 'Xetra'))
     print(len(out), 'prices')
     if not out:

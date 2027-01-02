@@ -1,4 +1,4 @@
-const C = 'portfolio-lab-8d5b64e4ab', FILES = 'pl-files-8d5b64e4ab', PY = 'pl-python-314.0.8', OWN = ['./', 'index.html', 'loader.js', 'worker.js', 'app.bin', 'simple.html', 'manifest.json', 'icon.png'];
+const C = 'portfolio-lab-6fe7d86992', FILES = 'pl-files-6fe7d86992', PY = 'pl-python-314.0.8', OWN = ['./', 'index.html', 'loader.js', 'worker.js', 'app.bin', 'simple.html', 'manifest.json', 'icon.png'];
 const base = new URL('./', location.href).href;
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(OWN.map(u => new Request(u, {cache: 'reload'})))).then(async () => { if (!await caches.has('pl-waits')) await skipWaiting(); })));
 // A new version waits until the page asks for it: taking over by itself would remove the files of the page that is open. ("pl-waits" is made by a page that knows how to ask.)
